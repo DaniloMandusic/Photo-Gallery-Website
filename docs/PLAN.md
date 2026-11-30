@@ -2,7 +2,7 @@
 
 ## Product goal
 
-A photography portfolio with an owner-only CMS. The owner should be able to open an album, drop in photos, reorder them if needed, and publish without editing code.
+A photography portfolio with an owner-only CMS. The final requested scope is public portfolio browsing plus password-only owner access to complete JPEG album creation, creation-time photo ordering, album ordering, and confirmed deletion. Authentication is the final requested application feature. Existing-album editing, saved drafts, publication controls, site settings, broader CMS work, and deployment are excluded from this implementation.
 
 ## Current status
 
@@ -11,11 +11,14 @@ A photography portfolio with an owner-only CMS. The owner should be able to open
 - Complete: dependency files, Git ignore rules, setup documentation, and project guidance.
 - Implemented: local frontend album gallery with three sample series (15 photos), first-photo covers, album-local fullscreen navigation, up to five nearby thumbnails, responsive grid/strip, and image loading/failure/empty states.
 - Implemented: frontend API connection, local SQLite metadata, persistent backend-managed JPEGs, versioned schema initialization, one-time sample importer, read-only published-content filtering, and gallery loading/error/Retry states.
-- Implemented: minimal local `/admin` with complete JPEG album creation, creation-only photo ordering, immediate album ordering, and confirmed deletion. Write endpoints are unauthenticated by explicit user decision.
-- Not implemented: authentication, existing-album editing, saved drafts/publication controls, site settings, or production hosting/routing.
-- Current milestone: minimal local CMS implemented; backend/frontend/live persistence checks passed, with interactive browser acceptance blocked by unavailable native pipes. See [minimal CMS plan](../plans/minimal-cms-plan.md). Protected owner access and broader CMS/launch milestones remain incomplete.
+- Implemented: minimal local `/admin` with complete JPEG album creation, creation-only photo ordering, immediate album ordering, and confirmed deletion. Every CMS write now requires an authenticated owner session and an allowed request origin.
+- Implemented: password-only owner login, session checking, logout, backend authorization, expiry, origin protection, and bounded login throttling.
+- Not implemented/outside final requested scope: existing-album editing, saved drafts/publication controls, site settings, or production hosting/routing.
+- Current milestone: final requested application feature implemented; authentication/backend/frontend/live HTTP checks recorded below. Interactive browser acceptance remains blocked by unavailable native pipes. See [authentication plan](../plans/cms-authentication-plan.md). No deployment is claimed.
 
-## MVP scope
+## Historical broader MVP scope (superseded)
+
+The following original roadmap is retained for context, not as remaining authorized application work. The narrowed final scope above takes precedence.
 
 Public website:
 - Responsive portfolio with album/project galleries and a keyboard-accessible fullscreen image viewer.
@@ -37,9 +40,9 @@ Postponed: multiple owner roles, visitor accounts, comments, payments, client pr
 Confirmed:
 - React, TypeScript, Vite, plain CSS, and FastAPI in one repository.
 - Store image files separately from database metadata.
-- Retain backend draft/media privacy. Owner authorization is explicitly deferred for the local CMS milestone; unauthenticated writes must not be deployed as protected owner access.
+- Retain backend draft/media privacy. Owner authorization is implemented for all CMS mutations; authentication does not grant access to draft/unreferenced media.
 - Local storage decision (2026-11-27): SQLite via Python's standard library stores metadata; ordinary files under `backend/storage/media` store JPEG variants. Numbered SQL migrations use `PRAGMA user_version`. Environment variables can override the persistent local database/media paths. This supersedes frontend JSON and public album image storage; both servers are now required.
-- Local content maintenance now uses `/admin` for creation/deletion/album ordering. Initial sample import remains explicit and never resets content on startup or rerun. Authentication, cloud, and hosting are deferred.
+- Local content maintenance now uses `/admin` for creation/deletion/album ordering. Initial sample import remains explicit and never resets content on startup or rerun. Password-only authentication is implemented; cloud and hosting remain unimplemented.
 - Album browsing decision (2026-11-26): show one cover per series on the homepage. The first ordered photo is the cover and the opening image; viewer navigation stays within that album. Nearby thumbnails appear vertically on desktop and horizontally at 600px and below. This is implemented for static samples; browser acceptance remains pending.
 
 Proposed starting point:
@@ -48,14 +51,16 @@ Proposed starting point:
 
 Still to decide:
 - Production persistence/backup operations beyond the chosen local SQLite and numbered SQL migrations.
-- Owner authentication, initial account setup, and recovery approach.
+- Owner access is decided: backend-only salted PBKDF2 hash, interactive setup, opaque HttpOnly cookie sessions, eight-hour absolute expiry, memory state in one process, restart invalidation, and replacement-hash/restart recovery. No accounts or external auth services.
 - Future hosted image storage and additional upload formats; local JPEG processing and limits are implemented (see README).
 - Hosting, production API routing, and backup/restore strategy.
 - Search indexing and per-album social-sharing previews, including whether prerendering or server rendering is needed.
 
 Record decisions here as they are made; do not treat proposals as implemented features.
 
-## Milestones and acceptance criteria
+## Historical milestones and acceptance criteria
+
+These broader milestones are not the current implementation queue. Authentication completes the narrowed application scope; broader features and launch remain excluded.
 
 ### 1. Connect frontend and backend
 
@@ -74,9 +79,11 @@ Local album/photo/variant persistence implemented 2026-11-27. Site settings, add
 - Model albums (title, slug, description, order, publication status), photos (storage reference, dimensions, alt text, caption, order, album), and site settings. Derive the cover from the first ordered photo.
 - Add migrations and meaningful API tests.
 - Ensure data survives a backend restart and public endpoints exclude drafts.
-- Production write operations must be protected. Explicit local-only exception: the minimal CMS has unauthenticated writes while owner authorization is deferred.
+- All CMS writes are now protected; the previous local-only unauthenticated exception is superseded.
 
 ### 3. Owner access and initial CMS
+
+Password-only access is implemented (2026-11-30). Account management and draft editing from the original milestone are excluded.
 
 - Choose and implement authentication, account setup, and recovery.
 - Provide login, logout, and an owner-only admin area.
@@ -178,7 +185,7 @@ Type validation refinement (2026-11-27): added backend parameter/return annotati
 
 ### 2026-11-27 ? Minimal local CMS verification
 
-Implemented `/admin`, complete immediate JPEG album creation with creation-only photo ordering, confirmed deletion, and immediate album moves. The first photo remains cover/opening image. Public gallery component and styles are unchanged. Authentication and hosting are explicitly deferred; write endpoints are unauthenticated and must remain local. Existing-album editing, saved drafts, publication controls, captions editing, and broader CMS features remain unimplemented.
+Implemented `/admin`, complete immediate JPEG album creation with creation-only photo ordering, confirmed deletion, and immediate album moves. The first photo remains cover/opening image. Public gallery component and styles are unchanged. At that historical milestone authentication and hosting were deferred. That authentication deferral is superseded by the 2026-11-30 work below. Existing-album editing, saved drafts, publication controls, captions editing, and broader CMS features remain unimplemented.
 
 Checks: 24 backend tests passed, with one existing Windows symlink-permission test skipped (25 total). Coverage includes real JPEG order/dimensions/orientation/metadata removal, count/byte/pixel/body limits including chunked requests, invalid images, processing/rename/transaction/commit failures, concurrent/repeated creation, deleted receipts, stale/invalid ordering, cleanup failures/retry/isolation, draft/staging privacy, and Windows ACL inheritance. One test run hit a transient Windows access-denied error on directory rename; creation returned a recoverable 503 with no published album, and the full rerun passed. This remains a possible retryable filesystem limitation. `pip check`, frontend lint/build, and whitespace checks passed.
 
@@ -189,3 +196,18 @@ Verification incident: an initial readiness check accepted the already-running b
 Interactive browser acceptance remains blocked: both the browser tool and Windows Computer Use fallback returned a missing native-pipe connection error. Desktop/phone layout, selection/reordering controls, confirmation cancellation, keyboard/focus/scroll behavior, viewer navigation and first-photo reopening, and loading/error/retry interactions were not exercised in a browser. HTTP/tests do not substitute for those checks.
 
 Remaining operational limits: crash/failed-cleanup private orphans can require manual inspection; pending deletion cleanup persists in SQLite but must be retried by album ID after a page reload; local creation selections/request IDs do not survive reload; no upload resuming or percentage progress. See README for exact formats/limits and recovery details.
+
+
+### 2026-11-30 - Password-only owner authentication
+
+Implemented the final requested application feature: `/admin` login/session checking/logout; backend-only salted PBKDF2-HMAC-SHA256 hash (600,000 iterations); random HttpOnly SameSite=Strict cookie sessions with eight-hour absolute expiry; restart/logout revocation; exact-origin checks before every admin mutation; bounded global five-attempts-per-minute throttling; bounded 32-session memory storage; and fail-closed configuration that leaves public browsing available. Secure cookies are the default, with explicit loopback-only HTTP mode. See README for environment variables, interactive setup, and hash replacement/restart recovery.
+
+The CMS remains mounted but hidden/inert during reauthentication, retaining open selections and creation IDs without automatic mutation retries. Session checks distinguish connection/configuration errors from signed-out status. Logout failures remain explicit. Public browsing, draft/unreferenced-media filtering, upload processing, durable idempotency receipts, and cleanup retry behavior are preserved. No migrations, dependencies, accounts, external authentication, expanded CMS features, or deployment were added. Existing production/local owner credentials were not requested or configured.
+
+Verification: **35 backend tests run: 34 passed, one Windows symlink-permission skip**. Added coverage for setup/configuration, malformed/chunked login bodies, unauthorized writes doing no parsing/storage work, exact origins including missing/null/duplicate headers, secure/local cookies, session rotation/logout/expiry/restarts, concurrent throttling/recovery, session bounds, and creation idempotency across reauthentication. Existing authenticated CMS tests still cover upload limits/failures/concurrency, cleanup retries, draft privacy, and storage persistence. Two earlier suite runs encountered the previously documented transient Windows `WinError 5` directory-rename failure; uploads returned recoverable 503 responses. Unchanged full reruns passed. This filesystem limitation remains; tests do not silently retry it.
+
+Frontend `npm.cmd run lint` (no warnings) and `npm.cmd run build`, backend `pip check`, whitespace checks, and local documentation-link checks passed. Live HTTP verification used generated JPEGs and a new temporary database/media directory through Vite preview on verified-free ports 49339/49340, with a per-run identity endpoint and owned-process liveness checks before mutations. Verified signed-out rejection, wrong password, login/session/logout, cross-site rejection, duplicate creation, reauthentication, reorder persistence, backend restart invalidation, repeat creation receipt after restart, deletion, and media revocation. All **91 existing storage-file SHA-256 hashes were unchanged**; all verification servers were stopped and temporary content removed.
+
+Browser acceptance remains **unverified**: both the browser tool and documented Windows Computer Use fallback failed with a missing native-pipe connection error. Keyboard-only login/logout, focus, refresh in-browser, expiry while editing, downtime/retry UI, direct navigation, empty-gallery rendering, desktop/phone layout, and authenticated creation/reorder/delete interactions could not be exercised. API tests and live HTTP checks do not substitute for these browser checks.
+
+Remaining limits: one backend process/worker, volatile sessions/throttle, basic global throttling susceptible to active denial of login attempts, HTTPS required outside explicit local mode, in-memory form state lost on reload, and existing retryable filesystem/cleanup limitations. Hosting/operational rollout remains unimplemented. The original broader roadmap is historical, not additional authorized application work.

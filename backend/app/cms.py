@@ -1,4 +1,4 @@
-"""Local-only album mutations. Authentication is intentionally deferred."""
+"""Album mutations protected by the application's shared owner guard."""
 import hashlib
 import logging
 import shutil

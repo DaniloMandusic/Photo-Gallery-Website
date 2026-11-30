@@ -11,7 +11,8 @@
 .admin fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .admin label { display: block; margin-top: 24px; margin-bottom: 8px; font-weight: bold; }
 .admin input { font: inherit; max-width: 100%; }
-.admin input[type=text], .admin input:not([type]) { width: 100%; padding: 12px; background: #111; border: 1px solid #777; border-radius: 4px; color: #eee; }
+.admin input[type=text], .admin input[type=password], .admin input:not([type]) { width: 100%; padding: 12px; background: #111; border: 1px solid #777; border-radius: 4px; color: #eee; }
+.admin-login { max-width: 560px; }
 .admin input:focus-visible { outline: 3px solid #b6d2ff; outline-offset: 3px; }
 .admin input::file-selector-button { font: inherit; min-height: 44px; margin-right: 12px; }
 .admin-list { list-style: none; padding: 0; margin-block: 24px; }

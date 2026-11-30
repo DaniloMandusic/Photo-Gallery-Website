@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from PIL import Image
 
 from backend.app import cms
+from backend.tests.test_auth import CONFIG, login
 from backend.app.main import create_app
 from backend.app.storage import Storage, connect
 
@@ -34,7 +35,8 @@ class CmsTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.storage = Storage(Path(self.temp.name) / "gallery.sqlite3", Path(self.temp.name) / "media")
-        self.client = self.enterContext(TestClient(create_app(self.storage)))
+        self.client = self.enterContext(TestClient(create_app(self.storage, CONFIG)))
+        login(self.client)
 
     def create(self, photos=None, title="New album", request_id=None):
         return self.client.post("/api/admin/albums", data={"title": title, "request_id": request_id or str(uuid4())},
@@ -64,7 +66,8 @@ class CmsTests(unittest.TestCase):
     def test_idempotency_persists_and_deleted_receipt_cannot_recreate(self):
         key = str(uuid4())
         first = self.create(request_id=key).json()
-        with TestClient(create_app(self.storage)) as restarted:
+        with TestClient(create_app(self.storage, CONFIG)) as restarted:
+            login(restarted)
             old = self.client
             self.client = restarted
             try:
@@ -76,6 +79,16 @@ class CmsTests(unittest.TestCase):
         self.client.delete(f'/api/admin/albums/{first["id"]}')
         self.assertEqual(self.create(request_id=key).status_code, 409)
         self.assertEqual(self.albums(), [])
+
+    def test_reauthentication_keeps_creation_receipt(self):
+        key = str(uuid4())
+        first = self.create(request_id=key)
+        self.assertEqual(first.status_code, 200)
+        self.client.post('/api/admin/logout')
+        self.assertEqual(self.create(request_id=key).status_code, 401)
+        login(self.client)
+        self.assertEqual(self.create(request_id=key).json(), first.json())
+        self.assertEqual(len(self.albums()), 1)
 
     def test_invalid_title_count_content_and_limits_leave_no_album(self):
         for title in (" ", "x" * 121):
@@ -153,7 +166,8 @@ class CmsTests(unittest.TestCase):
         for _ in range(2):
             self.assertEqual(self.client.put("/api/admin/albums/order", json={"ids": new, "previous": ids}).status_code, 200)
         self.assertEqual(self.client.put("/api/admin/albums/order", json={"ids": [ids[1], ids[0], ids[2]], "previous": ids}).status_code, 409)
-        with TestClient(create_app(self.storage)) as restarted:
+        with TestClient(create_app(self.storage, CONFIG)) as restarted:
+            login(restarted)
             self.assertEqual([a["id"] for a in restarted.get("/api/albums").json()], new)
 
     def test_delete_isolation_revocation_and_cleanup_retry(self):
@@ -167,7 +181,8 @@ class CmsTests(unittest.TestCase):
         self.assertEqual(result["cleanup_pending"], 3)
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.albums(), [retained])
-        with TestClient(create_app(self.storage)) as restarted:
+        with TestClient(create_app(self.storage, CONFIG)) as restarted:
+            login(restarted)
             self.assertEqual(restarted.delete(f'/api/admin/albums/{deleted["id"]}').json()["cleanup_pending"], 0)
             self.assertEqual(restarted.delete(f'/api/admin/albums/{deleted["id"]}').status_code, 200)
         self.assertTrue(all(p.read_bytes() == data for p, data in retained_bytes.items()))

@@ -2,22 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { Album } from './albums'
 import './admin.css'
+import { api, ApiError } from './adminApi'
 
 type Selection = { file: File; url: string; id: string }
-class ApiError extends Error {
-  status: number
-  constructor(message: string, status: number) { super(message); this.status = status }
-}
-
-async function api(url: string, options?: RequestInit) {
-  const response = await fetch(url, options)
-  if (!response.ok) {
-    const body = await response.json().catch(() => null)
-    throw new ApiError(typeof body?.detail === 'string' ? body.detail : `Request failed (${response.status}). Please retry.`, response.status)
-  }
-  return response.json()
-}
-
 function moved<T>(items: T[], from: number, to: number): T[] {
   const result = [...items]
   const [item] = result.splice(from, 1)
@@ -75,8 +62,9 @@ function CreateAlbum({ onCreated, onCancel }: { onCreated: () => Promise<void>; 
       await api('/api/admin/albums', { method: 'POST', body: form })
     } catch (failure) {
       const knownRejection = failure instanceof ApiError && failure.status >= 400 && failure.status < 500
-      setUncertain(!knownRejection)
-      if (knownRejection) requestId.current = crypto.randomUUID()
+      const needsLogin = failure instanceof ApiError && failure.status === 401
+      setUncertain(previous => needsLogin ? previous : !knownRejection)
+      if (knownRejection && !needsLogin) requestId.current = crypto.randomUUID()
       setError(knownRejection ? (failure as Error).message : 'The result could not be confirmed. Keep this page open and retry the same creation to check or finish it without creating a duplicate.')
       submitting.current = false
       setPending(false)
@@ -126,7 +114,7 @@ function DeleteConfirmation({ album, onCancel, onConfirm }: { album: Album; onCa
   </dialog>
 }
 
-export default function Admin() {
+export default function Admin({ active, onLogout, loggingOut }: { active: boolean; onLogout: () => void; loggingOut: boolean }) {
   const [albums, setAlbums] = useState<Album[] | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -188,7 +176,7 @@ export default function Admin() {
   function closeForm() { setAdding(false); requestAnimationFrame(() => addButton.current?.focus()) }
   const disabled = pending || loading || albums === null || cleanup !== null
   return <main className="admin">
-    <header className="admin-header"><div><h1>Albums</h1><p>Local gallery management</p></div><a href="/">View gallery</a></header>
+    <header className="admin-header"><div><h1>Albums</h1><p>Local gallery management</p></div><div className="admin-actions"><a href="/">View gallery</a><button disabled={pending || loggingOut} onClick={onLogout}>{loggingOut ? 'Logging out...' : 'Logout'}</button></div></header>
     <p>Create a complete album, move it in the gallery, or delete it. Albums are visible as soon as creation finishes.</p>
     <button ref={addButton} disabled={disabled || adding} onClick={() => { setAdding(true); setNotice('') }}>Add album</button>
     <p role="status">{pending ? 'Saving…' : notice}</p>
@@ -208,7 +196,7 @@ export default function Admin() {
         </div>
       </li>)}</ol>
     </section>}
-    {deleting && <DeleteConfirmation album={deleting} onCancel={cancelDelete} onConfirm={() => {
+    {deleting && active && <DeleteConfirmation album={deleting} onCancel={cancelDelete} onConfirm={() => {
       const id = deleting.id
       setDeleting(null)
       void mutate(() => api(`/api/admin/albums/${encodeURIComponent(id)}`, { method: 'DELETE' }), id).then(() => addButton.current?.focus())

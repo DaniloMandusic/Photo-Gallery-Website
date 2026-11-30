@@ -2,15 +2,17 @@ from contextlib import asynccontextmanager
 from collections.abc import AsyncIterator
 from typing import Literal
 from urllib.parse import quote
+import time
 
 from fastapi import FastAPI, HTTPException, Response
 from fastapi.responses import FileResponse
 
 from .storage import Storage, connect, media_path, migrate
 from .cms import UploadLimit, router
+from .auth import AuthConfig, AuthGuard, OwnerAuth
 
 
-def create_app(storage: Storage | None = None) -> FastAPI:
+def create_app(storage: Storage | None = None, auth_config: AuthConfig | None = None, *, clock=time.monotonic) -> FastAPI:
     storage = storage or Storage.from_environment()
 
     @asynccontextmanager
@@ -20,6 +22,9 @@ def create_app(storage: Storage | None = None) -> FastAPI:
 
     app = FastAPI(title="Photo Gallery API", lifespan=lifespan)
     app.add_middleware(UploadLimit)
+    auth = OwnerAuth(auth_config or AuthConfig.from_environment(), clock)
+    app.add_middleware(AuthGuard, auth=auth)
+    app.include_router(auth.router())
     app.include_router(router(storage))
 
     @app.get("/api/health")
