@@ -15,10 +15,9 @@ py -3.12 -m venv backend/.venv
 # Optional explicit schema initialization; startup also applies migrations
 & backend/.venv/Scripts/python.exe -m backend.app.storage
 
-# Terminal 1: configure owner access, then start backend
-# Prompts twice without echo; only the generated hash is captured.
-$env:GALLERY_OWNER_PASSWORD_HASH = & backend/.venv/Scripts/python.exe -m backend.app.hash_password
-$env:GALLERY_AUTH_LOCAL_HTTP = '1'
+# Terminal 1: backend
+# First-time clone setup: copy backend/.env.example to backend/.env
+# and set GALLERY_OWNER_PASSWORD there. This workspace is already configured.
 & backend/.venv/Scripts/python.exe -m uvicorn backend.app.main:app --reload --host 127.0.0.1 --port 8000
 
 # Terminal 2: frontend
@@ -39,9 +38,9 @@ Public `/api/albums` and media routes remain read-only. Backend failures produce
 
 ## Owner password and sessions
 
-No username or account registration is required. The setup command above prompts without echo (any nonempty password, up to 1024 characters; no complexity rules), generates a random 16-byte salt, and stores only a PBKDF2-HMAC-SHA256 hash (600,000 iterations) in the backend process environment. Verification uses constant-time digest comparison. Do not commit the hash or put it in any frontend/Vite variable. Environment variables are read directly; `.env` files are not loaded automatically. The command refuses an insecure echoed-input fallback. Run it from an interactive terminal.
+No username, hash-generation command, or account registration is required. Set `GALLERY_OWNER_PASSWORD` to your chosen password in the backend process environment or in Git-ignored `backend/.env`. Authentication automatically reads that file relative to the backend source, regardless of the working directory. Process environment values take precedence, including an explicitly empty value. Passwords are treated literally without variable interpolation or trimming; any nonempty value up to 1024 characters is accepted, with no complexity rules. Keep the password out of tracked source and all frontend/Vite variables. `backend/.env.example` is a secret-free setup template; do not overwrite an existing `.env` when copying it.
 
-`GALLERY_OWNER_PASSWORD_HASH` is required. Missing/malformed authentication settings lock the entire admin API with 503 while public browsing remains available. To change/recover the password, generate a replacement hash and restart the backend. No recovery UI or password storage table exists.
+The configured password remains backend-only; login compares fixed-size digests in constant time. The old `GALLERY_OWNER_PASSWORD_HASH` variable and interactive hash helper are no longer used. Missing/empty/invalid settings lock the admin API with 503 while public browsing remains available. Change the environment variable or `.env` password and restart the backend to change/recover access and revoke sessions. `.env` edits require an explicit restart; do not rely on development reload watching the file. No recovery UI or password database table exists.
 
 `GALLERY_AUTH_LOCAL_HTTP=1` explicitly enables non-Secure cookies for loopback development only. Its default allowed origins are `http://localhost:5173`, `http://127.0.0.1:5173`, `http://localhost:4173`, and `http://127.0.0.1:4173`. If Vite selects a different port, set `GALLERY_AUTH_ORIGINS` to a comma-separated list of exact origins in the backend terminal and restart. Include no trailing slashes or paths. Explicit local mode rejects non-loopback origins.
 
@@ -88,7 +87,7 @@ Defaults are resolved relative to the backend source, independent of the working
 - `backend/storage/gallery.sqlite3`: metadata, ordering, publication state, schema version, and initial-import marker.
 - `backend/storage/media/`: image files; imported samples are under `albums/<album-id>/`.
 
-These paths survive backend restarts and frontend builds and are Git-ignored. Optional `GALLERY_DATABASE` and `GALLERY_MEDIA_ROOT` environment variables override them; use absolute paths and set the same values in the importer and backend terminals. Relative overrides resolve against the process working directory. Environment variables are read directly; `.env` files are not automatically loaded by the application.
+These paths survive backend restarts and frontend builds and are Git-ignored. Optional `GALLERY_DATABASE` and `GALLERY_MEDIA_ROOT` environment variables override them; use absolute paths and set the same values in the importer and backend terminals. Relative overrides resolve against the process working directory. Storage variables are read from the process environment only; the authentication-only `backend/.env` loader does not change database/media paths or importer configuration.
 
 SQLite uses Python's standard library, foreign keys, transactional numbered SQL migrations in `backend/app/migrations/`, and `PRAGMA user_version`. Startup applies pending migrations without seeding or resetting content. A newer unsupported database version fails startup.
 
@@ -186,7 +185,7 @@ Remaining operational limits: crash/failed-cleanup private orphans can require m
 
 ### 2026-11-30 - Password-only owner authentication
 
-Implemented the final requested application feature: `/admin` login/session checking/logout; backend-only salted PBKDF2-HMAC-SHA256 hash (600,000 iterations); random HttpOnly SameSite=Strict cookie sessions with eight-hour absolute expiry; restart/logout revocation; exact-origin checks before every admin mutation; bounded global five-attempts-per-minute throttling; bounded 32-session memory storage; and fail-closed configuration that leaves public browsing available. Secure cookies are the default, with explicit loopback-only HTTP mode. See README for environment variables, interactive setup, and hash replacement/restart recovery.
+Implemented the final requested application feature: `/admin` login/session checking/logout; backend-only salted PBKDF2-HMAC-SHA256 hash (600,000 iterations); random HttpOnly SameSite=Strict cookie sessions with eight-hour absolute expiry; restart/logout revocation; exact-origin checks before every admin mutation; bounded global five-attempts-per-minute throttling; bounded 32-session memory storage; and fail-closed configuration that leaves public browsing available. Secure cookies are the default, with explicit loopback-only HTTP mode. This historical hash setup is superseded by the environment-password update below.
 
 The CMS remains mounted but hidden/inert during reauthentication, retaining open selections and creation IDs without automatic mutation retries. Session checks distinguish connection/configuration errors from signed-out status. Logout failures remain explicit. Public browsing, draft/unreferenced-media filtering, upload processing, durable idempotency receipts, and cleanup retry behavior are preserved. No migrations, dependencies, accounts, external authentication, expanded CMS features, or deployment were added. Existing production/local owner credentials were not requested or configured.
 
@@ -197,3 +196,10 @@ Frontend `npm.cmd run lint` (no warnings) and `npm.cmd run build`, backend `pip 
 Browser acceptance remains **unverified**: both the browser tool and documented Windows Computer Use fallback failed with a missing native-pipe connection error. Keyboard-only login/logout, focus, refresh in-browser, expiry while editing, downtime/retry UI, direct navigation, empty-gallery rendering, desktop/phone layout, and authenticated creation/reorder/delete interactions could not be exercised. API tests and live HTTP checks do not substitute for these browser checks.
 
 Remaining limits: one backend process/worker, volatile sessions/throttle, basic global throttling susceptible to active denial of login attempts, HTTPS required outside explicit local mode, in-memory form state lost on reload, and existing retryable filesystem/cleanup limitations. Hosting/operational rollout remains unimplemented. The original broader roadmap is historical, not additional authorized application work.
+
+
+### Environment-password setup update
+
+Changed at the owner's request: configure the plain password using `GALLERY_OWNER_PASSWORD`, with optional authentication-only loading of Git-ignored `backend/.env`. Process environment values override file values; interpolation is disabled and password whitespace is preserved. Removed the interactive hash helper and hash environment setting. Backend comparison uses fixed-size digests with constant-time comparison; session, expiry, origin, throttle, upload/idempotency, and media protections remain unchanged. A secret-free `backend/.env.example` documents fresh-clone setup. The requested local password was configured only in the ignored file, never in tracked source or frontend configuration. Restart the backend after changes.
+
+Verification: 35 backend tests ran (34 passed, existing Windows symlink-permission test skipped); the actual local configuration authenticated against an application using disposable storage. Environment/file precedence, blank/missing configuration, literal values, and single-character passwords are covered. Dependency, whitespace, and documentation-link checks passed. No frontend code or persistent gallery storage changed in this update; browser checks were not repeated.

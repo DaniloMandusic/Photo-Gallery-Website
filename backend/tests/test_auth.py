@@ -1,20 +1,18 @@
 import tempfile
 import unittest
 import os
-from getpass import GetPassWarning
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from unittest.mock import patch
 
 from fastapi.testclient import TestClient
-from backend.app.auth import AuthConfig, COOKIE, SESSION_SECONDS, password_hash
+from backend.app.auth import AuthConfig, COOKIE, SESSION_SECONDS
 from backend.app.main import create_app
 from backend.app.storage import Storage, connect
-from backend.app.hash_password import main as setup_password
 
 PASSWORD = "test-only-owner-password"
 ORIGIN = "http://localhost:5173"
-CONFIG = AuthConfig(password_hash(PASSWORD), frozenset({ORIGIN}), True)
+CONFIG = AuthConfig(PASSWORD, frozenset({ORIGIN}), True)
 
 
 def login(client):
@@ -91,33 +89,29 @@ class AuthTests(unittest.TestCase):
         response = self.client.post('/api/admin/logout', headers=[('Origin', ORIGIN), ('Origin', ORIGIN)])
         self.assertEqual(response.status_code, 403)
 
-    def test_environment_defaults_and_interactive_setup(self):
+    def test_environment_and_local_file(self):
+        env_file = self.storage.database.parent / '.env'
         with patch.dict(os.environ, {}, clear=True):
-            self.assertFalse(AuthConfig.from_environment().valid())
-            os.environ.update(GALLERY_OWNER_PASSWORD_HASH=CONFIG.password_hash, GALLERY_AUTH_LOCAL_HTTP='1')
-            local = AuthConfig.from_environment()
+            self.assertFalse(AuthConfig.from_environment(env_file).valid())
+            env_file.write_text("GALLERY_OWNER_PASSWORD='x'\nGALLERY_AUTH_LOCAL_HTTP=1\n", encoding='utf-8')
+            local = AuthConfig.from_environment(env_file)
             self.assertTrue(local.valid())
+            self.assertEqual(local.password, 'x')
             self.assertIn('http://localhost:4173', local.origins)
             self.assertIn('http://127.0.0.1:5173', local.origins)
-            os.environ['GALLERY_AUTH_ORIGINS'] = 'http://localhost:5555'
-            self.assertEqual(AuthConfig.from_environment().origins, frozenset({'http://localhost:5555'}))
-        with patch('backend.app.hash_password.getpass', side_effect=[PASSWORD, PASSWORD]), patch('builtins.print') as output:
-            setup_password()
-            generated = output.call_args.args[0]
-            self.assertNotIn(PASSWORD, generated)
-            self.assertNotEqual(generated, CONFIG.password_hash)
-            self.assertTrue(AuthConfig(generated, CONFIG.origins, True).valid())
-        with patch('backend.app.hash_password.getpass', side_effect=['x', 'x']), patch('builtins.print') as output:
-            setup_password()
-            config = AuthConfig(output.call_args.args[0], CONFIG.origins, True)
-            with TestClient(create_app(self.storage, config)) as client:
-                response = client.post('/api/admin/login', headers={'Origin': ORIGIN}, json={'password': 'x'})
-                self.assertEqual(response.status_code, 200)
-        for entries in ([PASSWORD, 'different'], ['', ''], ['x' * 1025, 'x' * 1025]):
-            with patch('backend.app.hash_password.getpass', side_effect=entries), self.assertRaises(SystemExit):
-                setup_password()
-        with patch('backend.app.hash_password.getpass', side_effect=GetPassWarning), self.assertRaises(SystemExit):
-            setup_password()
+            with TestClient(create_app(self.storage, local)) as client:
+                self.assertEqual(client.post('/api/admin/login', headers={'Origin': ORIGIN}, json={'password': 'x'}).status_code, 200)
+            os.environ.update(GALLERY_OWNER_PASSWORD=PASSWORD, GALLERY_AUTH_ORIGINS='http://localhost:5555')
+            override = AuthConfig.from_environment(env_file)
+            self.assertEqual(override.password, PASSWORD)
+            self.assertEqual(override.origins, frozenset({'http://localhost:5555'}))
+            self.assertNotIn(PASSWORD, repr(override))
+            os.environ['GALLERY_OWNER_PASSWORD'] = ''
+            self.assertFalse(AuthConfig.from_environment(env_file).valid())
+            os.environ.pop('GALLERY_OWNER_PASSWORD')
+            env_file.write_text("GALLERY_OWNER_PASSWORD='${LITERAL} $ punctuation'\nGALLERY_AUTH_LOCAL_HTTP=1\n", encoding='utf-8')
+            self.assertEqual(AuthConfig.from_environment(env_file).password, '${LITERAL} $ punctuation')
+        self.assertTrue(AuthConfig(' ', CONFIG.origins, True).valid())
 
     def test_throttle_concurrent_and_recovery(self):
         def attempt(_):
@@ -141,10 +135,10 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(response.status_code, 413)
 
     def test_configuration_fails_closed_public_still_works(self):
-        for config in (AuthConfig(), AuthConfig('malformed', CONFIG.origins, True), AuthConfig(CONFIG.password_hash),
-                       AuthConfig(CONFIG.password_hash, CONFIG.origins),
-                       AuthConfig(CONFIG.password_hash, frozenset({'https://gallery.example'}), True),
-                       AuthConfig(CONFIG.password_hash, frozenset({'http://evil.example'}), True)):
+        for config in (AuthConfig(), AuthConfig('x' * 1025, CONFIG.origins, True), AuthConfig(CONFIG.password),
+                       AuthConfig(CONFIG.password, CONFIG.origins),
+                       AuthConfig(CONFIG.password, frozenset({'https://gallery.example'}), True),
+                       AuthConfig(CONFIG.password, frozenset({'http://evil.example'}), True)):
             with TestClient(create_app(self.storage, config)) as client:
                 self.assertEqual(client.get('/api/albums').status_code, 200)
                 self.assertEqual(client.get('/api/health').status_code, 200)
@@ -153,7 +147,7 @@ class AuthTests(unittest.TestCase):
                 self.assertEqual(client.delete('/api/admin/albums/test').status_code, 503)
 
     def test_production_cookie_and_origin(self):
-        config = AuthConfig(CONFIG.password_hash, frozenset({'https://gallery.example'}))
+        config = AuthConfig(CONFIG.password, frozenset({'https://gallery.example'}))
         with TestClient(create_app(self.storage, config), base_url='https://gallery.example') as client:
             response = client.post('/api/admin/login', headers={'Origin': 'https://gallery.example'}, json={'password': PASSWORD})
             self.assertEqual(response.status_code, 200)

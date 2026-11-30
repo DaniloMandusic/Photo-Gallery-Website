@@ -3,45 +3,46 @@ import hashlib
 import hmac
 import json
 import os
-import re
 import secrets
 import threading
 import time
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, HTTPException, Request, Response
+from dotenv import dotenv_values
 from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 COOKIE = "gallery_owner"
-ITERATIONS = 600_000
+ENV_FILE = Path(__file__).resolve().parents[1] / ".env"
 SESSION_SECONDS = 8 * 60 * 60
 LOCAL_ORIGINS = frozenset(f"http://{host}:{port}" for host in ("localhost", "127.0.0.1") for port in (5173, 4173))
 
 
-def password_hash(password: str) -> str:
-    salt = secrets.token_bytes(16)
-    digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, ITERATIONS)
-    return f"pbkdf2-sha256${ITERATIONS}${salt.hex()}${digest.hex()}"
-
-
 @dataclass(frozen=True)
 class AuthConfig:
-    password_hash: str = ""
+    password: str = field(default="", repr=False)
     origins: frozenset[str] = frozenset()
     local_http: bool = False
 
     @classmethod
-    def from_environment(cls):
-        local = os.environ.get("GALLERY_AUTH_LOCAL_HTTP") == "1"
-        origins = os.environ.get("GALLERY_AUTH_ORIGINS")
-        return cls(os.environ.get("GALLERY_OWNER_PASSWORD_HASH", ""),
+    def from_environment(cls, env_file: Path = ENV_FILE):
+        # Only auth reads this file; do not change storage configuration or process state.
+        values = {**dotenv_values(env_file, interpolate=False), **os.environ}
+        local = values.get("GALLERY_AUTH_LOCAL_HTTP") == "1"
+        origins = values.get("GALLERY_AUTH_ORIGINS")
+        return cls(values.get("GALLERY_OWNER_PASSWORD") or "",
                    frozenset(x.strip() for x in origins.split(",")) if origins is not None else LOCAL_ORIGINS if local else frozenset(), local)
 
     def valid(self):
-        if not re.fullmatch(r"pbkdf2-sha256\$600000\$[0-9a-f]{32}\$[0-9a-f]{64}", self.password_hash):
+        if not 1 <= len(self.password) <= 1024:
+            return False
+        try:
+            self.password.encode("utf-8")
+        except UnicodeError:
             return False
         if not self.origins:
             return False
@@ -65,6 +66,7 @@ class OwnerAuth:
         self.config = config
         self.clock = clock
         self.configured = config.valid()
+        self.password_digest = hashlib.sha256(config.password.encode()).digest() if self.configured else b""
         self.sessions: dict[str, float] = {}
         self.attempts: deque[float] = deque()
         self.lock = threading.Lock()
@@ -85,11 +87,11 @@ class OwnerAuth:
             self.prune(now)
             if len(self.attempts) >= 5:
                 raise HTTPException(429, "Too many login attempts. Wait one minute and retry.", headers={"Retry-After": "60"})
-            # Reserve before expensive verification; one bounded global bucket, no IP trust.
+            # Reserve before verification; one bounded global bucket, no IP trust.
             self.attempts.append(now)
-        _, _, salt, expected = self.config.password_hash.split("$")
-        actual = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), ITERATIONS)
-        if not hmac.compare_digest(actual, bytes.fromhex(expected)):
+        # Fixed-size digests allow constant-time comparison for any UTF-8 password.
+        actual = hashlib.sha256(password.encode()).digest()
+        if not hmac.compare_digest(actual, self.password_digest):
             raise HTTPException(401, "Incorrect password.")
         with self.lock:
             self.prune(self.clock())

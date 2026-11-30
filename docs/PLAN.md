@@ -51,7 +51,7 @@ Proposed starting point:
 
 Still to decide:
 - Production persistence/backup operations beyond the chosen local SQLite and numbered SQL migrations.
-- Owner access is decided: backend-only salted PBKDF2 hash, interactive setup, opaque HttpOnly cookie sessions, eight-hour absolute expiry, memory state in one process, restart invalidation, and replacement-hash/restart recovery. No accounts or external auth services.
+- Owner access is decided: backend-only GALLERY_OWNER_PASSWORD, optional Git-ignored backend/.env setup, opaque HttpOnly cookie sessions, eight-hour absolute expiry, memory state in one process, restart invalidation, and environment-password change/restart recovery. No accounts or external auth services.
 - Future hosted image storage and additional upload formats; local JPEG processing and limits are implemented (see README).
 - Hosting, production API routing, and backup/restore strategy.
 - Search indexing and per-album social-sharing previews, including whether prerendering or server rendering is needed.
@@ -211,3 +211,10 @@ Frontend `npm.cmd run lint` (no warnings) and `npm.cmd run build`, backend `pip 
 Browser acceptance remains **unverified**: both the browser tool and documented Windows Computer Use fallback failed with a missing native-pipe connection error. Keyboard-only login/logout, focus, refresh in-browser, expiry while editing, downtime/retry UI, direct navigation, empty-gallery rendering, desktop/phone layout, and authenticated creation/reorder/delete interactions could not be exercised. API tests and live HTTP checks do not substitute for these browser checks.
 
 Remaining limits: one backend process/worker, volatile sessions/throttle, basic global throttling susceptible to active denial of login attempts, HTTPS required outside explicit local mode, in-memory form state lost on reload, and existing retryable filesystem/cleanup limitations. Hosting/operational rollout remains unimplemented. The original broader roadmap is historical, not additional authorized application work.
+
+
+### Environment-password setup update
+
+Changed at the owner's request: configure the plain password using `GALLERY_OWNER_PASSWORD`, with optional authentication-only loading of Git-ignored `backend/.env`. Process environment values override file values; interpolation is disabled and password whitespace is preserved. Removed the interactive hash helper and hash environment setting. Backend comparison uses fixed-size digests with constant-time comparison; session, expiry, origin, throttle, upload/idempotency, and media protections remain unchanged. A secret-free `backend/.env.example` documents fresh-clone setup. The requested local password was configured only in the ignored file, never in tracked source or frontend configuration. Restart the backend after changes.
+
+Verification: 35 backend tests ran (34 passed, existing Windows symlink-permission test skipped); the actual local configuration authenticated against an application using disposable storage. Environment/file precedence, blank/missing configuration, literal values, and single-character passwords are covered. Dependency, whitespace, and documentation-link checks passed. No frontend code or persistent gallery storage changed in this update; browser checks were not repeated.
