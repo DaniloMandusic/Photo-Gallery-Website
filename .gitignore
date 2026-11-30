@@ -54,3 +54,6 @@ plans/
 
 # Persistent local gallery metadata and media
 backend/storage/
+
+# Isolated Docker collections and verification artifacts
+.local/

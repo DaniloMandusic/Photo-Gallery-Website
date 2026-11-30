@@ -1,0 +1,24 @@
+# Allowlist: ignored local photos and credentials must never enter the context.
+**
+!backend/
+!backend/requirements.txt
+!backend/app/
+!backend/app/*.py
+!backend/app/migrations/
+!backend/app/migrations/*.sql
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/index.html
+!frontend/tsconfig*.json
+!frontend/vite.config.ts
+!frontend/src/
+!frontend/src/*.ts
+!frontend/src/*.tsx
+!frontend/src/*.css
+!frontend/public/
+!frontend/public/favicon.svg
+!deploy/
+!deploy/backend.Dockerfile
+!deploy/frontend.Dockerfile
+!deploy/nginx.conf

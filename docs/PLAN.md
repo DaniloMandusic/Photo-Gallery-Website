@@ -2,7 +2,7 @@
 
 ## Product goal
 
-A photography portfolio with an owner-only CMS. The final requested scope is public portfolio browsing plus password-only owner access to complete JPEG album creation, creation-time photo ordering, album ordering, and confirmed deletion. Authentication is the final requested application feature. Existing-album editing, saved drafts, publication controls, site settings, broader CMS work, and deployment are excluded from this implementation.
+A photography portfolio with an owner-only CMS. The final requested application scope is public portfolio browsing plus password-only owner access to complete JPEG album creation, creation-time photo ordering, album ordering, and confirmed deletion. Authentication is the final requested application feature. The separately authorized Docker/Coolify milestone prepares deployment configuration and isolated local testing; live publishing is excluded. Existing-album editing, saved drafts, publication controls, site settings, and broader CMS work remain excluded.
 
 ## Current status
 
@@ -13,8 +13,9 @@ A photography portfolio with an owner-only CMS. The final requested scope is pub
 - Implemented: frontend API connection, local SQLite metadata, persistent backend-managed JPEGs, versioned schema initialization, one-time sample importer, read-only published-content filtering, and gallery loading/error/Retry states.
 - Implemented: minimal local `/admin` with complete JPEG album creation, creation-only photo ordering, immediate album ordering, and confirmed deletion. Every CMS write now requires an authenticated owner session and an allowed request origin.
 - Implemented: password-only owner login, session checking, logout, backend authorization, expiry, origin protection, and bounded login throttling.
-- Not implemented/outside final requested scope: existing-album editing, saved drafts/publication controls, site settings, or production hosting/routing.
-- Current milestone: final requested application feature implemented; authentication/backend/frontend/live HTTP checks recorded below. Interactive browser acceptance remains blocked by unavailable native pipes. See [authentication plan](../plans/cms-authentication-plan.md). No deployment is claimed.
+- Implemented configuration: two production Docker images, Nginx API/SPA routing, one-worker FastAPI, persistent SQLite/media volume, isolated local-copy helper and local Compose override. See [deployment operations](../deploy/README.md).
+- Not implemented/outside requested scope: existing-album editing, saved drafts/publication controls, site settings, automatic backups, or live publishing.
+- Current milestone: Docker/Coolify configuration prepared; local container acceptance blocked by WSL virtualization failure. Application/Compose/source-copy checks are recorded below. No successful Linux build or live deployment is claimed. See [feature plan](../plans/docker-coolify-plan.md).
 
 ## Historical broader MVP scope (superseded)
 
@@ -42,7 +43,8 @@ Confirmed:
 - Store image files separately from database metadata.
 - Retain backend draft/media privacy. Owner authorization is implemented for all CMS mutations; authentication does not grant access to draft/unreferenced media.
 - Local storage decision (2026-11-27): SQLite via Python's standard library stores metadata; ordinary files under `backend/storage/media` store JPEG variants. Numbered SQL migrations use `PRAGMA user_version`. Environment variables can override the persistent local database/media paths. This supersedes frontend JSON and public album image storage; both servers are now required.
-- Local content maintenance now uses `/admin` for creation/deletion/album ordering. Initial sample import remains explicit and never resets content on startup or rerun. Password-only authentication is implemented; cloud and hosting remain unimplemented.
+- Local content maintenance now uses `/admin` for creation/deletion/album ordering. Initial sample import remains explicit and never resets content on startup or rerun. Password-only authentication is implemented; Docker/Coolify configuration is prepared, with live hosting still pending.
+- Deployment decision (2026-11-30): Nginx production SPA/API proxy plus exactly one FastAPI worker/replica, no reload; persistent SQLite and photos together under `/data` in a named server volume. Coolify terminates HTTPS at `photo.sidro.space`. First server storage is empty. Local port 8080 uses a separate copied bind directory and loopback-only HTTP auth. Runtime credentials and all local collection files are excluded from builds. See [operations](../deploy/README.md).
 - Album browsing decision (2026-11-26): show one cover per series on the homepage. The first ordered photo is the cover and the opening image; viewer navigation stays within that album. Nearby thumbnails appear vertically on desktop and horizontally at 600px and below. This is implemented for static samples; browser acceptance remains pending.
 
 Proposed starting point:
@@ -50,10 +52,10 @@ Proposed starting point:
 - An owner-only /admin area in the existing frontend.
 
 Still to decide:
-- Production persistence/backup operations beyond the chosen local SQLite and numbered SQL migrations.
+- Verify production persistence and manual backup/restore operations; storage design is decided above.
 - Owner access is decided: backend-only GALLERY_OWNER_PASSWORD, optional Git-ignored backend/.env setup, opaque HttpOnly cookie sessions, eight-hour absolute expiry, memory state in one process, restart invalidation, and environment-password change/restart recovery. No accounts or external auth services.
 - Future hosted image storage and additional upload formats; local JPEG processing and limits are implemented (see README).
-- Hosting, production API routing, and backup/restore strategy.
+- Authorized live rollout and tested server backup/restore; Docker/Coolify routing and manual backup precautions are prepared.
 - Search indexing and per-album social-sharing previews, including whether prerendering or server rendering is needed.
 
 Record decisions here as they are made; do not treat proposals as implemented features.
@@ -218,3 +220,11 @@ Remaining limits: one backend process/worker, volatile sessions/throttle, basic 
 Changed at the owner's request: configure the plain password using `GALLERY_OWNER_PASSWORD`, with optional authentication-only loading of Git-ignored `backend/.env`. Process environment values override file values; interpolation is disabled and password whitespace is preserved. Removed the interactive hash helper and hash environment setting. Backend comparison uses fixed-size digests with constant-time comparison; session, expiry, origin, throttle, upload/idempotency, and media protections remain unchanged. A secret-free `backend/.env.example` documents fresh-clone setup. The requested local password was configured only in the ignored file, never in tracked source or frontend configuration. Restart the backend after changes.
 
 Verification: 35 backend tests ran (34 passed, existing Windows symlink-permission test skipped); the actual local configuration authenticated against an application using disposable storage. Environment/file precedence, blank/missing configuration, literal values, and single-character passwords are covered. Dependency, whitespace, and documentation-link checks passed. No frontend code or persistent gallery storage changed in this update; browser checks were not repeated.
+
+### 2026-11-30 - Docker/Coolify preparation
+
+Implemented two production image definitions, Nginx SPA/API proxy, one FastAPI worker/replica, named persistent server storage, loopback-only local Compose override, allowlisted build exclusions, isolated-copy/launcher tooling, deployment copy tests, and a container smoke script. No application feature expansion or live publishing. Full setup, Coolify domain/runtime-secret settings, manual backup/restore precautions, and pending acceptance are in [operations](../deploy/README.md).
+
+Prepared a separate copy of the current 6 albums / 30 photos / 90 variants. All 91 original storage-file SHA-256 hashes remained unchanged; existing credentials were not modified. Verified frontend lint/build, pip compatibility, 38 backend tests (37 passed, existing Windows symlink skip), Compose parsing for both environments, rendered literal-password preservation, no backend host port, helper syntax, documentation links, and whitespace. Fresh-storage and HTTPS cookie/origin checks passed at application level in disposable storage.
+
+Docker Desktop could not start its Linux engine: WSL reported `HCS_E_HYPERV_NOT_INSTALLED` and unavailable virtualization/Virtual Machine Platform. Actual image build failed with engine HTTP 500. Therefore Linux dependencies, image contents, Nginx/localhost:8080 behavior, permissions, runtime secrets, uploads and persistence through containers, and browser checks remain unverified. No host firmware/feature changes were made. The milestone is configuration-complete but acceptance-blocked; run the prepared smoke/checklist after repairing the host. Live Coolify version, DNS/HTTPS, initial empty server gallery, secure login, upload, stop-first redeploy persistence, and restore checks remain pending; no live deployment occurred.

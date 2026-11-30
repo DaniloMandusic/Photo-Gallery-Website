@@ -1,0 +1,15 @@
+# Explicitly opt in; Coolify uses compose.yaml alone.
+services:
+  backend:
+    environment:
+      GALLERY_AUTH_ORIGINS: http://localhost:8080
+      GALLERY_AUTH_LOCAL_HTTP: "1"
+    volumes:
+      - type: bind
+        source: ${GALLERY_LOCAL_STORAGE:?Use deploy/local.py}
+        target: /data
+        bind:
+          create_host_path: false
+  frontend:
+    ports:
+      - "127.0.0.1:8080:80"

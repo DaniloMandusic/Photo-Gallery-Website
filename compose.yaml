@@ -1,0 +1,44 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: deploy/backend.Dockerfile
+    restart: unless-stopped
+    environment:
+      GALLERY_DATABASE: /data/gallery.sqlite3
+      GALLERY_MEDIA_ROOT: /data/media
+      GALLERY_OWNER_PASSWORD: ${GALLERY_OWNER_PASSWORD:?Supply a runtime owner password}
+      GALLERY_AUTH_ORIGINS: https://photo.sidro.space
+      GALLERY_AUTH_LOCAL_HTTP: "0"
+    volumes:
+      - gallery-data:/data
+    expose:
+      - "8000"
+    deploy:
+      replicas: 1
+      update_config:
+        order: stop-first
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/albums', timeout=5).read()"]
+      interval: 30s
+      timeout: 10s
+      start_period: 30s
+      retries: 3
+  frontend:
+    build:
+      context: .
+      dockerfile: deploy/frontend.Dockerfile
+    restart: unless-stopped
+    expose:
+      - "80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, http://127.0.0.1/healthz]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  gallery-data:

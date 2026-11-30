@@ -1,6 +1,6 @@
 # Photo Gallery
 
-A local photography portfolio using React, TypeScript, Vite, plain CSS, FastAPI, SQLite, and backend-managed JPEG files. Both local servers are required. A minimal local album CMS is available at `/admin`. Password-only owner authentication protects `/admin` and every CMS write. This completes the requested application features; hosting remains unimplemented.
+A photography portfolio using React, TypeScript, Vite, plain CSS, FastAPI, SQLite, and backend-managed JPEG files. A minimal owner CMS is available at `/admin`. Password-only authentication protects `/admin` and every CMS write. Production Docker/Coolify configuration is prepared; container acceptance is blocked by local WSL virtualization, and no live deployment has occurred. See [Docker and Coolify operations](deploy/README.md) for isolated localhost:8080 testing and the empty-gallery server setup.
 
 ## Run locally
 
@@ -25,7 +25,7 @@ cd frontend
 npm.cmd run dev
 ```
 
-Open the URL Vite prints (normally http://localhost:5173). Development and `npm.cmd run preview` proxy `/api`, including images, to `http://127.0.0.1:8000`. Production hosting/routing is not configured. No CORS configuration is needed for this local same-origin proxy.
+Open the URL Vite prints (normally http://localhost:5173). Development and `npm.cmd run preview` proxy `/api`, including images, to `http://127.0.0.1:8000`. The separate Docker setup uses Nginx for production routing. No CORS configuration is needed for either same-origin proxy.
 
 | Backend URL | Purpose |
 | --- | --- |
@@ -34,7 +34,7 @@ Open the URL Vite prints (normally http://localhost:5173). Development and `npm.
 | `/api/media/{photo_id}/{thumbnail,preview,viewer}` | Referenced JPEG of a published album |
 | `/docs` | API documentation |
 
-Public `/api/albums` and media routes remain read-only. Backend failures produce unsuccessful responses rather than empty collections. React displays loading, empty, and retryable error states without falling back to sample JSON. Keep local servers bound to loopback. Owner access is protected; production deployment is not configured.
+Public `/api/albums` and media routes remain read-only. Backend failures produce unsuccessful responses rather than empty collections. React displays loading, empty, and retryable error states without falling back to sample JSON. Keep local development servers bound to loopback. Production deployment configuration and its pending verification are described in [deployment operations](deploy/README.md).
 
 ## Owner password and sessions
 
@@ -115,7 +115,7 @@ The existing ignore rules also exclude sample inputs, scripts, and feature plans
 
 On Windows, imported files inherit the media directory's permissions so the account running FastAPI can read them. The importer uses an ordinary staging directory: Python's owner-only temporary-directory permissions can otherwise survive a rename and cause media 404 responses under a different account. The initial workspace import's permissions were repaired on 2026-11-27; all 45 media URLs then returned HTTP 200 through both the running backend and Vite. A Windows ACL regression test covers future imports.
 
-Stop the backend before file moves, multi-step maintenance, or backups. Back up **both** the SQLite database and entire media directory together outside disposable build output. Restore both together and start the backend with the matching paths. Automated backups and a production restore procedure are future work.
+Stop the backend before file moves, multi-step maintenance, or backups. Back up **both** the SQLite database and entire media directory together outside disposable build output. Restore both together and start the backend with the matching paths. See [container backup/restore precautions](deploy/README.md#backup-and-restore). Automated backups and a verified server restore remain future work.
 
 Use a SQLite editor with foreign keys enabled, or Python's built-in `sqlite3`. For example, from the repository root, update an album title/order without rebuilding React:
 
@@ -203,3 +203,11 @@ Remaining limits: one backend process/worker, volatile sessions/throttle, basic 
 Changed at the owner's request: configure the plain password using `GALLERY_OWNER_PASSWORD`, with optional authentication-only loading of Git-ignored `backend/.env`. Process environment values override file values; interpolation is disabled and password whitespace is preserved. Removed the interactive hash helper and hash environment setting. Backend comparison uses fixed-size digests with constant-time comparison; session, expiry, origin, throttle, upload/idempotency, and media protections remain unchanged. A secret-free `backend/.env.example` documents fresh-clone setup. The requested local password was configured only in the ignored file, never in tracked source or frontend configuration. Restart the backend after changes.
 
 Verification: 35 backend tests ran (34 passed, existing Windows symlink-permission test skipped); the actual local configuration authenticated against an application using disposable storage. Environment/file precedence, blank/missing configuration, literal values, and single-character passwords are covered. Dependency, whitespace, and documentation-link checks passed. No frontend code or persistent gallery storage changed in this update; browser checks were not repeated.
+
+### 2026-11-30 - Docker/Coolify configuration
+
+Added two production images, Nginx SPA/API proxy, one-worker FastAPI, persistent server `/data` volume, an explicit isolated local override, allowlisted build context, safe copy/launcher tooling, and a repeatable container smoke script. See [operations and exact commands](deploy/README.md). Runtime passwords stay outside builds. Coolify is prepared for `https://photo.sidro.space` with an empty initial gallery; nothing was published.
+
+Prepared a separate copy of all 6 current albums / 30 photos / 90 variants. All 91 original storage-file hashes remain unchanged. Existing credentials were not edited. Passed frontend lint/build, pip compatibility, 38 backend tests (37 passed, one existing Windows symlink skip), both Compose validations, password serialization/port-isolation checks, helper syntax checks, documentation links, and whitespace. Isolated application-level checks confirmed empty startup and HTTPS Secure-cookie/origin settings.
+
+**Container acceptance is blocked:** Docker Desktop's WSL engine reports `HCS_E_HYPERV_NOT_INSTALLED` / unavailable virtualization. The actual Compose build failed with engine HTTP 500. Linux builds, image audit, Nginx runtime, local HTTP/browser checks at port 8080, runtime password transport, and container persistence remain unverified. The prepared smoke script must be run after the host issue is fixed. Live Coolify/DNS/TLS/upload/redeployment/restore checks are separately pending and require an authorized deployment. This is configuration implementation, not a verified launch.
