@@ -6,6 +6,8 @@ A photography portfolio with an owner-only CMS. The final requested application 
 
 ## Current status
 
+Domain update (2026-12-19): the owner reports the app running at `https://mihajlo.photos` with admin login failing. Updated the production Compose allowed origin from `https://photo.sidro.space` to `https://mihajlo.photos` and added migration/troubleshooting steps in deployment operations. Redeployment and live login verification remain pending; the status below records the earlier implementation milestone.
+
 - Complete: React/TypeScript/Vite scaffold and placeholder homepage.
 - Complete: FastAPI health endpoint; SQLite-backed published album and guarded media endpoints replace the sample endpoint.
 - Complete: dependency files, Git ignore rules, setup documentation, and project guidance.

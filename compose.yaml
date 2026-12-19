@@ -8,7 +8,7 @@ services:
       GALLERY_DATABASE: /data/gallery.sqlite3
       GALLERY_MEDIA_ROOT: /data/media
       GALLERY_OWNER_PASSWORD: ${GALLERY_OWNER_PASSWORD:?Supply a runtime owner password}
-      GALLERY_AUTH_ORIGINS: https://photo.sidro.space
+      GALLERY_AUTH_ORIGINS: https://mihajlo.photos
       GALLERY_AUTH_LOCAL_HTTP: "0"
     volumes:
       - gallery-data:/data

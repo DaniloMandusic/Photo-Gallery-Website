@@ -1,6 +1,6 @@
 # Docker and Coolify operations
 
-Implemented configuration; **not deployed**. Local container verification is currently blocked by the host's WSL virtualization failure (details below).
+The owner reports the app running at `https://mihajlo.photos` (2026-12-19), with admin login failing. The repository origin setting has been updated; live redeployment and login verification remain pending. Historical local container verification was blocked by the host's WSL virtualization failure (details below).
 
 ## Layout and guarantees
 
@@ -72,15 +72,28 @@ Before calling local acceptance complete:
 
 Use a **Git-based Docker Compose Application**, repository base directory `/`, Compose location `/compose.yaml`. Do not select `compose.local.yaml` or upload local `.env`, `.local`, or storage. Commit/push the deployment source through your normal workflow before selecting a revision; this task does not commit, push, or deploy it.
 
-Set the domain on the **frontend service**: HTTPS, hostname `photo.sidro.space`, internal port **80**, root path. In a UI using a single URL field, `https://photo.sidro.space:80` selects container port 80; visitors still use HTTPS port 443. Do not assign a backend domain or publish host port 8000. Coolify handles TLS; configure DNS and firewall access to its proxy before deployment. See official [Compose application configuration](https://coolify.io/docs/applications/builds/docker-compose) and [domain routing](https://coolify.io/docs/core/networking/domains).
+Set the domain on the **frontend service**: HTTPS, hostname `mihajlo.photos`, internal port **80**, root path. In a UI using a single URL field, `https://mihajlo.photos:80` selects container port 80; visitors still use HTTPS port 443. Do not assign a backend domain or publish host port 8000. Coolify handles TLS; configure DNS and firewall access to its proxy before deployment. See official [Compose application configuration](https://coolify.io/docs/applications/builds/docker-compose) and [domain routing](https://coolify.io/docs/core/networking/domains).
 
-Add `GALLERY_OWNER_PASSWORD` in Coolify's **Normal** environment editor. Enter the exact desired password with no wrapper quotes. Set **Runtime available**, **Build time unavailable**, and **Interpolation: Literal**; retain value hiding in logs. This avoids expanding `$` references and preserves meaningful quotes/spaces. Never add it as a Docker build argument or Vite variable. Confirm the installed Coolify version supports these controls; if it does not, pause deployment and resolve literal transport before using a password with special characters. Current official [environment documentation](https://coolify.io/docs/applications/configuration/environment-variables) describes the flags. The Compose file fixes server auth to `GALLERY_AUTH_LOCAL_HTTP=0` and `GALLERY_AUTH_ORIGINS=https://photo.sidro.space`.
+Add `GALLERY_OWNER_PASSWORD` in Coolify's **Normal** environment editor. Enter the exact desired password with no wrapper quotes. Set **Runtime available**, **Build time unavailable**, and **Interpolation: Literal**; retain value hiding in logs. This avoids expanding `$` references and preserves meaningful quotes/spaces. Never add it as a Docker build argument or Vite variable. Confirm the installed Coolify version supports these controls; if it does not, pause deployment and resolve literal transport before using a password with special characters. Current official [environment documentation](https://coolify.io/docs/applications/configuration/environment-variables) describes the flags. The Compose file fixes server auth to `GALLERY_AUTH_LOCAL_HTTP=0` and `GALLERY_AUTH_ORIGINS=https://mihajlo.photos`.
 
 Review parsed Compose privately. Exactly one backend, one frontend; no reload; only frontend routed. Keep automatic/preview deployments off for initial rollout, and disable overlapping/rolling replicas: stop the old backend before starting the new one. `deploy.replicas: 1` and `update_config.order: stop-first` express the intent, but a platform's rollout orchestration still needs verification. Do not run two Coolify resources against the same storage.
 
 Keep the Compose-managed `gallery-data` volume at `/data`. Coolify may prefix its actual name: record that resolved name and server location. A **new** volume starts empty; do not seed or copy the local collection. Reuse the same resource/project/volume across redeployments. Changing the resource identity can allocate another empty volume; inspect mounts before treating that as data loss. See official [persistent storage guidance](https://coolify.io/docs/applications/configuration/persistent-storage). Storage is not a backup, and no automatic backup service is included.
 
 Pending authorized live rollout: confirm actual Coolify version/proxy, DNS, certificate and HTTPS redirects; verify empty initial gallery, Secure/HttpOnly/SameSite cookies, login/logout and origin rejection, maximum-size upload through all proxies, private-media restrictions, and content persistence/session invalidation across stop-first redeployment. Confirm a backup/restore to isolated storage. No live domain, certificate, credential, or server state was checked here.
+
+## Changing the production domain
+
+The production origin is now `https://mihajlo.photos`. The backend checks the exact browser Origin before checking the password, so the old origin setting rejects login from the new domain with **403 Request origin is not allowed**.
+
+1. Point the new domain's DNS to the deployment server and configure the existing Coolify frontend service for HTTPS on `mihajlo.photos`, internal port 80. Confirm the certificate is valid.
+2. Deploy the updated `compose.yaml` with `GALLERY_AUTH_ORIGINS: https://mihajlo.photos` and `GALLERY_AUTH_LOCAL_HTTP: "0"`. The origin contains no path, trailing slash, or internal `:80` port. This value is literal in Compose; editing only a same-named Coolify environment variable does not change that line.
+3. Keep the existing Coolify resource and its `gallery-data` volume. Recreate/redeploy the backend to apply the changed environment; restarting an old container alone does not replace its environment.
+4. Open `https://mihajlo.photos/admin` and log in using the server's `GALLERY_OWNER_PASSWORD`. Local `backend/.env` is excluded from images and does not set the production password. In Coolify Normal view, set the password as a runtime-only, literal value, without wrapper quotes, and redeploy after changing it.
+
+If login still fails, inspect **POST `/api/admin/login`** in browser developer tools (Network): 403 means an origin mismatch; 401 with `Incorrect password.` means the runtime password differs; 503 means invalid/missing backend authentication settings; 429 means wait one minute. A 401 from **GET `/api/admin/session`** before login is normal.
+
+`www.mihajlo.photos` is a separate origin. Redirect it to the apex domain if used, or explicitly configure its DNS/TLS/routing and add `https://www.mihajlo.photos` to the comma-separated allowed origins. Existing sessions on the old domain do not transfer. No frontend API URL or Nginx hostname change is needed: API calls use same-origin `/api` routes and Nginx accepts the routed hostname.
 
 ## Backup and restore
 
