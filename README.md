@@ -1,6 +1,6 @@
 # Photo Gallery
 
-App running on: <a href="mihajlo.photos"> mihajlo.photos </a>
+App running on: [mihajlo.photos](https://mihajlo.photos)
 
 A photography portfolio using React, TypeScript, Vite, plain CSS, FastAPI, SQLite, and backend-managed JPEG files. A minimal owner CMS is available at `/admin`. Password-only authentication protects `/admin` and every CMS write. The owner reports production running at `https://mihajlo.photos`; the production allowed origin has been updated for that domain, with redeployment and live admin login verification pending. Historical local container acceptance was blocked by WSL virtualization. See [Docker and Coolify operations](deploy/README.md) for isolated localhost:8080 testing and the empty-gallery server setup.
 
