@@ -39,7 +39,7 @@ def create_app(storage: Storage | None = None, auth_config: AuthConfig | None = 
             db.execute("BEGIN")
             albums = []
             for album in db.execute("SELECT * FROM albums WHERE published = 1 ORDER BY position, id"):
-                photos = []
+                ordered = []
                 for photo in db.execute("SELECT * FROM photos WHERE album_id = ? ORDER BY position, id", (album["id"],)):
                     variants = {
                         variant["role"]: {
@@ -50,8 +50,17 @@ def create_app(storage: Storage | None = None, auth_config: AuthConfig | None = 
                     }
                     if len(variants) != 3:
                         raise HTTPException(500, "Incomplete photo metadata")
-                    photos.append({"id": photo["id"], "alt": photo["alt"], **variants})
-                albums.append({"id": album["id"], "title": album["title"], "photos": photos})
+                    item = {"type": "photo", "id": photo["id"], "alt": photo["alt"], **variants}
+                    ordered.append((photo["position"], item))
+                for video in db.execute("SELECT * FROM videos WHERE album_id = ?", (album["id"],)):
+                    item = {"type": "video", "id": video["id"], "provider": video["provider"],
+                            "video_id": video["video_id"]}
+                    ordered.append((video["position"], item))
+                ordered.sort(key=lambda pair: (pair[0], pair[1]["id"]))
+                items = [item for _, item in ordered]
+                # Retain the photo projection for older clients and the smoke check.
+                photos = [item for item in items if item["type"] == "photo"]
+                albums.append({"id": album["id"], "title": album["title"], "items": items, "photos": photos})
             return albums
 
     @app.get("/api/media/{photo_id}/{role}")

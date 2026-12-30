@@ -65,6 +65,9 @@ class AuthTests(unittest.TestCase):
                     result = self.client.request(method, path, content=b'bad multipart', headers={'Cookie': f'{COOKIE}={cookie}'})
                     self.assertEqual(result.status_code, 401)
                     self.assertEqual(result.headers['cache-control'], 'no-store')
+                mixed = self.client.post("/api/admin/albums", files={"photos": ("photo.jpg", b"jpeg")},
+                                         data={"items": '[{"type":"video","url":"https://vimeo.com/123"}]'})
+                self.assertEqual(mixed.status_code, 401)
                 db.assert_not_called()
                 process.assert_not_called()
                 form.assert_not_called()

@@ -31,3 +31,5 @@
   .admin-panel { padding: 16px; }
   .admin-cover { width: 96px; }
 }
+.video-entry input { flex: 1 1 260px; min-width: 0; }
+.admin-panel p { overflow-wrap: anywhere; }

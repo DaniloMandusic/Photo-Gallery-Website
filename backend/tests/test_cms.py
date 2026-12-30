@@ -1,4 +1,5 @@
 import io
+import json
 import os
 import sqlite3
 import subprocess
@@ -38,12 +39,66 @@ class CmsTests(unittest.TestCase):
         self.client = self.enterContext(TestClient(create_app(self.storage, CONFIG)))
         login(self.client)
 
-    def create(self, photos=None, title="New album", request_id=None):
-        return self.client.post("/api/admin/albums", data={"title": title, "request_id": request_id or str(uuid4())},
+    def create(self, photos=None, title="New album", request_id=None, items=None):
+        fields = {"title": title, "request_id": request_id or str(uuid4())}
+        if items is not None:
+            fields["items"] = items if isinstance(items, str) else json.dumps(items)
+        return self.client.post("/api/admin/albums", data=fields,
                                 files=[("photos", ("../../untrusted.jpg", data, "image/jpeg")) for data in (photos if photos is not None else [jpeg()])])
 
     def albums(self):
         return self.client.get("/api/albums").json()
+
+    def test_mixed_restart_retries_privacy_and_delete(self):
+        key = str(uuid4())
+        photos = [jpeg(), jpeg(size=(42, 30))]
+        video = {"type": "video", "url": "https://youtu.be/abc123_DEF-?si=abc"}
+        vimeo = {"type": "video", "url": "https://vimeo.com/123456"}
+        order = [video, vimeo, {"type": "photo", "index": 1}, {"type": "photo", "index": 0}]
+        album_id = self.create(photos, request_id=key, items=order).json()["id"]
+        album = self.albums()[0]
+        items = album["items"]
+        self.assertEqual([i["type"] for i in items], ["video", "video", "photo", "photo"])
+        self.assertEqual([(i["provider"], i["video_id"]) for i in items[:2]],
+                         [("youtube", "abc123_DEF-"), ("vimeo", "123456")])
+        self.assertEqual([p["viewer"]["width"] for p in items[2:]], [42, 64])
+        self.assertEqual(album["photos"], items[2:])
+        with TestClient(create_app(self.storage, CONFIG)) as restarted:
+            self.assertEqual(restarted.get("/api/albums").json(), [album])
+        video["url"] = "https://www.youtube.com/watch?v=abc123_DEF-"
+        self.assertEqual(self.create(photos, request_id=key, items=order).json()["id"], album_id)
+        self.assertEqual(self.create(photos, request_id=key, items=[vimeo, video, *order[2:]]).status_code, 409)
+        vimeo["url"] += "7"
+        self.assertEqual(self.create(photos, request_id=key, items=order).status_code, 409)
+        with connect(self.storage) as db:
+            db.execute("UPDATE albums SET published = 0")
+        self.assertEqual(self.albums(), [])
+        with connect(self.storage) as db:
+            db.execute("UPDATE albums SET published = 1")
+        other = self.create(items=[vimeo, order[-1]]).json()["id"]
+        self.assertEqual(self.client.delete(f"/api/admin/albums/{album_id}").status_code, 200)
+        self.assertEqual(self.client.get(items[2]["viewer"]["src"]).status_code, 404)
+        with connect(self.storage) as db:
+            self.assertEqual([r[0] for r in db.execute("SELECT album_id FROM videos")], [other])
+
+    def test_invalid_manifests_and_video_limits(self):
+        photo = {"type": "photo", "index": 0}
+        video = {"type": "video", "url": "https://vimeo.com/123"}
+        self.assertEqual(self.create([], items=[video]).status_code, 422)
+        for items in ("{", "null", {}, [], [video], [photo, photo], [photo, {"type": "audio"}],
+                      [photo, {**video, "html": "<iframe>"}], [photo] + [video] * 21,
+                      *[[{**photo, "index": i}] for i in (True, -1, 1, "0", 0.0)]):
+            with self.subTest(items=items):
+                self.assertEqual(self.create(items=items).status_code, 422)
+        for url in ("http://vimeo.com/123", "https://vimeo.com.evil/123", "https://evil@vimeo.com/123",
+                    "https://vimeo.com/123/private", "https://youtu.be/short", "https://youtu.be/abcdefghijk/extra",
+                    "https://youtube.com/watch?v=abcdefghijk&list=1", "https://youtube.com/watch?v=abcdefghijk&v=abcdefghijk",
+                    "https://vimeo.com:443/123", "<iframe src='https://vimeo.com/123'></iframe>", "javascript:alert(1)"):
+            with self.subTest(url=url):
+                self.assertEqual(self.create(items=[photo, {**video, "url": url}]).status_code, 422)
+        self.assertEqual(self.create(items=" " * (cms.MAX_MANIFEST_BYTES + 1)).status_code, 400)
+        self.assertEqual(self.albums(), [])
+        self.assertEqual(self.create(items=[photo] + [video] * 20).status_code, 200)
 
     def test_create_sequence_variants_orientation_and_metadata(self):
         self.assertEqual(self.create([jpeg("blue", (2000, 1000), 6), jpeg("red"), jpeg("green")]).status_code, 200)
@@ -75,6 +130,8 @@ class CmsTests(unittest.TestCase):
                 self.assertEqual(self.create(title="Different", request_id=key).status_code, 409)
             finally:
                 self.client = old
+        explicit = self.create(request_id=key, items=[{"type": "photo", "index": 0}])
+        self.assertEqual(explicit.json(), first)
         self.assertEqual(len(self.albums()), 1)
         self.client.delete(f'/api/admin/albums/{first["id"]}')
         self.assertEqual(self.create(request_id=key).status_code, 409)
@@ -120,7 +177,10 @@ class CmsTests(unittest.TestCase):
             self.assertEqual(list(self.storage.media.rglob("*.jpg")), [])
         with connect(self.storage) as db:
             db.execute("CREATE TRIGGER fail_insert BEFORE INSERT ON creations BEGIN SELECT RAISE(ABORT, 'failure'); END")
-        self.assertEqual(self.create().status_code, 503)
+        items = [{"type": "video", "url": "https://vimeo.com/123"}, {"type": "photo", "index": 0}]
+        self.assertEqual(self.create(items=items).status_code, 503)
+        with connect(self.storage) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM videos").fetchone()[0], 0)
         self.assertEqual(self.albums(), [])
         self.assertEqual(list(self.storage.media.rglob("*.jpg")), [])
 

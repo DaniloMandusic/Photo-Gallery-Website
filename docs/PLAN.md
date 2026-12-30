@@ -2,7 +2,7 @@
 
 ## Product goal
 
-A photography portfolio with an owner-only CMS. The final requested application scope is public portfolio browsing plus password-only owner access to complete JPEG album creation, creation-time photo ordering, album ordering, and confirmed deletion. Authentication is the final requested application feature. The separately authorized Docker/Coolify milestone prepares deployment configuration and isolated local testing; live publishing is excluded. Existing-album editing, saved drafts, publication controls, site settings, and broader CMS work remain excluded.
+A photography portfolio with an owner-only CMS. The current scope includes public browsing, password-only owner access, mixed JPEG and video link ordering during album creation, album ordering and confirmed deletion. The separately authorized Docker/Coolify milestone prepares deployment configuration and isolated local testing; live publishing is excluded. Existing-album editing, saved drafts, publication controls, site settings, and broader CMS work remain excluded.
 
 ## Current status
 
@@ -14,12 +14,24 @@ Domain update (2026-12-19): the owner reports the app running at `https://mihajl
 - Implemented: responsive gallery with first-photo covers, album-local fullscreen navigation, a horizontally scrollable filmstrip for the whole album, and image loading/failure/empty states.
 - Homepage covers zoom 3% within their frame and darken 15% on hover or keyboard focus. Reduced motion keeps only the instant darkening effect.
 - Implemented: frontend API connection, local SQLite metadata, persistent backend-managed JPEGs, versioned schema initialization, one-time sample importer, read-only published-content filtering, and gallery loading/error/Retry states.
-- Implemented: minimal local `/admin` with complete JPEG album creation, creation-only photo ordering, immediate album ordering, and confirmed deletion. Every CMS write now requires an authenticated owner session and an allowed request origin.
+- Implemented: minimal local `/admin` with mixed-media creation, creation-only item ordering, immediate album ordering, and confirmed deletion. Every CMS write now requires an authenticated owner session and an allowed request origin.
 - Implemented: password-only owner login, session checking, logout, backend authorization, expiry, origin protection, and bounded login throttling.
 - Implemented configuration: two production Docker images, Nginx API/SPA routing, one-worker FastAPI, persistent SQLite/media volume, isolated local-copy helper and local Compose override. See [deployment operations](../deploy/README.md).
 - Not implemented/outside requested scope: existing-album editing, saved drafts/publication controls, site settings, automatic backups, or live publishing.
-- Current milestone: public fullscreen filmstrip implemented and checked locally on 2026-12-30.
+- Current milestone: mixed-media album creation and viewing implemented locally on 2026-12-30. Vimeo playback remains unverified.
 - Deployment milestone: Docker/Coolify configuration prepared; local container acceptance blocked by WSL virtualization failure. Application/Compose/source-copy checks are recorded below. No successful Linux build or live deployment is claimed. See [feature plan](../plans/docker-coolify-plan.md).
+
+### 2026-12-30 - Mixed-media albums
+
+The first photo in display order supplies the 3:2 homepage and admin cover. The fullscreen viewer starts at item one on every opening, including a leading video. This supersedes the earlier photo-only opening rule. The existing one-row filmstrip includes every item with five visible slots and local video tiles. Only the selected video contacts YouTube or Vimeo. Playback is user-initiated, with a separate provider link if embedding fails.
+
+During creation, choose 1–30 JPEGs and up to 20 public HTTPS video links (YouTube watch, youtu.be or numeric Vimeo, 512 characters each). Replacing photos preserves video order and appends the replacement JPEGs. Existing photo limits and immediate publication remain. No video hosting, arbitrary HTML, playlist support, saved-album editing or deployment. See [owner workflow and API](../README.md#minimal-local-cms) for accepted forms and limits.
+
+Migration 003 adds cascading video rows sharing the photo position sequence. The optional 16 KiB multipart `items` JSON array orders upload indexes and video URLs. Only validated provider IDs are saved. Creation receipts include mixed order and canonical identities while preserving photo-only fingerprints. Published albums return typed `items` plus the legacy `photos` projection.
+
+The final backend suite passed 40 tests with one Windows symlink-permission skip. Covered upgrade, legacy and mixed retries, rejected manifests and links, authorization, rollback, restart, privacy and deletion. Frontend lint and production build, dependency and whitespace checks passed. Earlier runs encountered intermittent Windows access denial during staging rename. Retry succeeded in the browser.
+
+Headless Edge at 1366×800 and 375×800 used generated JPEGs, disposable storage and dedicated loopback ports. Created and reopened the three planned orders, a single photo and a seven-item album. Checked cover movement, replacement, video removal, reauthentication, uncertain retry without duplicates, local covers, filmstrip scrolling, wraparound, keyboard focus, scroll restoration, blocked embeds, fallback URLs, failed images and player removal. Empty and Retry states passed at desktop width. YouTube played at both widths and Tab/Shift+Tab traversed its controls. A controlled cross-origin player also verified keyboard isolation. Vimeo returned a rights error and a connection restriction on two different examples. Actual Vimeo playback and stopping remain unverified. No physical mobile device or live deployment was tested.
 
 ## Historical broader MVP scope (superseded)
 

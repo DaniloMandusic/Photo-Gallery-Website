@@ -32,7 +32,7 @@ Open the URL Vite prints (normally http://localhost:5173). Development and `npm.
 | Backend URL | Purpose |
 | --- | --- |
 | `/api/health` | `{"status":"ok"}` |
-| `/api/albums` | Ordered published albums and photo metadata; empty collection returns `[]` |
+| `/api/albums` | Ordered published albums with mixed `items` and a legacy `photos` list; empty collection returns `[]` |
 | `/api/media/{photo_id}/{thumbnail,preview,viewer}` | Referenced JPEG of a published album |
 | `/docs` | API documentation |
 
@@ -64,9 +64,11 @@ The login screen checks sessions before exposing the CMS. Connection/configurati
 
 ## Minimal local CMS
 
-Open `/admin` on the Vite URL and log in with the owner password. Add album opens a title and multi-photo form. Move earlier/later sets the photo order before creation. The first photo is the cropped 3:2 cover and opening image. Choose photos again replaces the selection. Create album prepares every photo and immediately appends the complete album to the gallery. There are no saved drafts or separate publication controls.
+Open `/admin` on the Vite URL and log in with the owner password. Choose **Add album**, enter a title and select at least one JPEG. Paste a video link and choose **Add video** for each optional video. Move items earlier or later in the same list. **Cover** follows the first photo, skipping videos. **Opens first** follows item one. Replacing photos keeps videos in order and appends new photos after them. Create album immediately publishes the complete album.
 
-Stored albums have only Move up, Move down, and Delete controls. Moves save immediately; boundary buttons are disabled. Delete asks for confirmation with the title and photo count. Cancel changes nothing. Existing titles, photos, and photo order cannot be edited: delete and recreate to change them. View gallery performs a fresh visit; already-open tabs retain their fetched snapshot until refreshed.
+Add up to **20 public video links** per album, up to 512 characters each. Accepted HTTPS forms are `youtube.com/watch?v=ID` (also www or m), `youtu.be/ID` and `vimeo.com/ID` (also www, optional trailing slash). YouTube IDs have 11 letters, digits, underscores or hyphens. Vimeo IDs have 1–12 digits without leading zeros. Optional `si`, `t`, `feature` and `share` parameters are discarded. Playlists, private access, iframe HTML, video uploads and other providers are unsupported. The backend validates syntax locally and never requests the link. Playback depends on provider permissions and availability.
+
+Stored albums have only Move up, Move down, and Delete controls. Moves save immediately; boundary buttons are disabled. Delete asks for confirmation with the title and photo/video counts. Cancel changes nothing. Existing titles, items, and item order cannot be edited: delete and recreate to change them. View gallery performs a fresh visit; already-open tabs retain their fetched snapshot until refreshed.
 
 Upload limits: **JPEG content only; 1–30 photos; 20 MiB per photo; 100 MiB combined; 40 million decoded pixels per photo; trimmed title 1–120 characters**. The incoming multipart request is capped at 101 MiB including overhead, even without Content-Length. Pillow decodes images, normalizes orientation, strips metadata, and writes 240/960/1920px maximum-long-edge variants without upscaling. Storage IDs are generated independently of filenames. New alt text uses album title and photo number, not filenames; these fallbacks do not describe image contents. Original uploads on the owner's computer are untouched.
 
@@ -74,9 +76,13 @@ The form shows upload/processing status and disables conflicting controls. Valid
 
 | Write endpoint | Contract |
 | --- | --- |
-| `POST /api/admin/albums` | Multipart `title`, UUID `request_id`, repeated `photos` in intended order; returns album `id` |
+| `POST /api/admin/albums` | Multipart `title`, UUID `request_id`, repeated `photos`, optional JSON text field `items`; returns album `id` |
 | `PUT /api/admin/albums/order` | JSON `ids` and `previous` arrays of all published album IDs; rejects missing, duplicate, unknown, or stale ordering |
 | `DELETE /api/admin/albums/{album_id}` | Repeatable deletion/cleanup; returns `deleted`, `cleanup_pending`, and `message` |
+
+Omit `items` for legacy upload order. Otherwise send a JSON array up to 16 KiB, for example `[{"type":"video","url":"https://vimeo.com/123456789"},{"type":"photo","index":0}]`. Reference every uploaded JPEG exactly once by zero-based index. Retries compare the title, ordered photo content and canonical provider/ID pairs. Changing order or video identity under the same request ID returns 409.
+
+Public album `items` have stable `id` and `type`. Photos include `alt`, `thumbnail`, `preview` and `viewer`. Videos include `provider` (`youtube` or `vimeo`) and `video_id`. The compatibility `photos` field contains only the ordered photo entries.
 
 All variants are staged privately before album metadata and the creation receipt commit together. Ordinary failures roll back and clean up prepared files. SQLite and the filesystem cannot share a transaction: a crash between rename and commit, or a cleanup failure, can leave private orphans. Stop the backend and compare files with database references before removing orphans manually; never remove a populated media directory to retry creation.
 
@@ -133,17 +139,20 @@ with connect(Storage.from_environment()) as db:
 - `albums`: stable `id`, `title`, nonnegative `position`, `published` (0 or 1; defaults to 0).
 - `photos`: globally unique stable `id`, `album_id`, `alt`, nonnegative `position`.
 - `variants`: `photo_id`, `role` (`thumbnail`, `preview`, `viewer`), unique relative `path` inside the media root, positive actual `width`/`height`. Supply all three roles for every photo. JPEGs only. Use lowercase hyphenated IDs as in the samples.
-- Album and photo ordering is `position`, then `id` for ties. The first ordered photo is always the cover and opening photo. Empty albums are omitted by the frontend.
+- Migration 003 adds `videos` with a stable ID, album foreign key, provider, video ID and position. Album deletion cascades to video rows. No video files are stored. Existing photos, variants and receipts remain in place.
+- Photos and videos share one position sequence per album. Ordering uses `position`, then `id` for ties. Keep at least one photo per album. The homepage skips albums without photos.
 
 Use `/admin` for ordinary creation, deletion, and album ordering. For advanced manual maintenance, prepare the three JPEG files outside the frontend, create a draft album and related photo/variant rows in a transaction, verify paths/dimensions, then set `published = 1`. To unpublish, set it to 0. Keep paths relative with forward slashes; do not use symlinks, absolute paths, traversal, or the database file as media. There is no draft/owner-preview UI. Migration 002 adds creation receipts and pending cleanup records without resetting content. Refresh the page after maintenance to fetch updated content; no frontend rebuild is required. The open viewer retains its fetched snapshot until reload.
 
 ## Gallery behavior
 
-The existing black portfolio layout is preserved: three columns on desktop, two at 1000px and below, one at 600px and below. Covers are cropped 3:2 previews with accessible album names and no visible titles beneath them. Every opening starts at photo 1.
+The existing black portfolio layout is preserved: three columns on desktop, two at 1000px and below, one at 600px and below. Covers are cropped 3:2 previews with accessible album names and no visible titles beneath them. Every opening starts at item 1, even when videos precede the cover.
 
-Click, Enter, or Space opens a cover. The fullscreen viewer shows the uncropped photo, album title and count. On every screen, a single horizontal row below the photo contains the entire album in order. Five thumbnails fit at a time, or fewer for shorter albums. Scroll the row to browse without changing the photo. Click or tap a thumbnail, or focus it and press Enter or Space, to select it.
+Click, Enter, or Space opens a cover. The fullscreen viewer shows the uncropped photo or selected video, album title and item count. On every screen, a single horizontal row below the selected item contains the entire album in order. Five thumbnails fit at a time, or fewer for shorter albums. Scroll the row to browse without changing the selection. Click or tap a thumbnail, or focus it and press Enter or Space, to select it.
 
-Previous/Next and Left/Right wrap within the album and bring the highlighted thumbnail into view. One-photo albums disable navigation. Arrow keys move focus with the selection when a thumbnail has focus. Tab cycles within the dialog. Close or Escape restores cover focus and page scroll position.
+Previous/Next and Left/Right wrap within the album and bring the highlighted thumbnail into view. Single-item albums disable navigation. Arrow keys move focus with the selection when a thumbnail has focus. Tab cycles within the dialog. Close or Escape restores cover focus and page scroll position.
+
+The filmstrip uses local play tiles with provider names. Only selecting a video (including opening at one) loads a third-party iframe from `www.youtube-nocookie.com` or `player.vimeo.com`, which contacts the provider before playback. Press Play to start. Tab and Shift+Tab enter and leave the player. Its own shortcuts apply while focused. Changing items or closing removes the player. If an embed fails, use the provider link below it. Cross-origin errors may be visible only inside the player.
 
 The homepage renders only cover previews. The first three load eagerly. Opening the viewer loads only the selected large image and requests the first five thumbnails eagerly. Later covers and thumbnails use native lazy loading, so browsers may fetch them before they become visible. A slow or failed image shows its own status and leaves navigation available.
 
@@ -160,6 +169,8 @@ npm.cmd run lint
 npm.cmd run build
 npm.cmd run preview
 ```
+
+Mixed-media verification (2026-12-30) passed 40 backend tests with one Windows symlink skip, frontend lint/build and dependency checks. Isolated desktop and mobile-width Edge checks passed for creation, cover and opener order, retry, navigation, player removal and YouTube playback. Vimeo returned rights and connection errors, so playback remains unverified. A transient Windows staging rename failure recovered through Retry same creation. See [milestone results](docs/PLAN.md#2026-12-30---mixed-media-albums) for details.
 
 Historical storage-milestone verification (superseded by the CMS checks below): 9 backend tests passed; 1 symlink test skipped because Windows did not permit symlink creation. Tests use disposable storage and cover ordering, byte responses, import reruns/failures, migrations, constraints, draft/media filtering, read-only routes, traversal, missing files, backend failures, and persistence across fresh application connections. A manual title/order edit and replacement media survive migration/import reruns and appear through a fresh API application without rebuilding the frontend. Lint, production build, dependency compatibility, and diff whitespace checks passed.
 

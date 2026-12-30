@@ -1,21 +1,25 @@
 """Album mutations protected by the application's shared owner guard."""
 import hashlib
 import logging
+import re
 import shutil
 import sqlite3
 import warnings
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from PIL import Image, ImageOps, UnidentifiedImageError
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from .storage import Storage, connect, media_path
 
 MAX_FILES = 30
+MAX_VIDEOS = 20
+MAX_MANIFEST_BYTES = 16 * 1024
 MAX_FILE_BYTES = 20 * 1024 * 1024
 MAX_TOTAL_BYTES = 100 * 1024 * 1024
 MAX_REQUEST_BYTES = MAX_TOTAL_BYTES + 1024 * 1024
@@ -51,6 +55,63 @@ class AlbumOrder(BaseModel):
     previous: list[str]
 
 
+class PhotoEntry(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    type: Literal["photo"]
+    index: int
+
+
+class VideoEntry(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    type: Literal["video"]
+    url: str
+
+
+manifest_adapter = TypeAdapter(list[PhotoEntry | VideoEntry])
+
+
+def parse_video(url: str, number: int) -> tuple[str, str]:
+    # Accept only single-video paths and discard optional share metadata.
+    invalid = HTTPException(422, f"Item {number}: use a public HTTPS YouTube watch, youtu.be or Vimeo link without a playlist.")
+    if len(url) > 512 or not url.isascii():
+        raise invalid
+    base, _, query = url.partition("?")
+    ids = []
+    for part in query.split("&") if query else []:
+        if re.fullmatch(r"v=[A-Za-z0-9_-]{11}", part):
+            ids.append(part[2:])
+        elif not re.fullmatch(r"(?:si|t|feature|share)=[A-Za-z0-9_.%-]+", part):
+            raise invalid
+    if re.fullmatch(r"(?i:https://(?:(?:www|m)\.)?youtube\.com)/watch", base):
+        if len(ids) != 1:
+            raise invalid
+        return "youtube", ids[0]
+    if ids:
+        raise invalid
+    if match := re.fullmatch(r"(?i:https://youtu\.be/)([A-Za-z0-9_-]{11})", base):
+        return "youtube", match[1]
+    if match := re.fullmatch(r"(?i:https://(?:www\.)?vimeo\.com/)([1-9][0-9]{0,11})/?", base):
+        return "vimeo", match[1]
+    raise invalid
+
+
+
+def parse_order(manifest: str | None, count: int) -> list[int | tuple[str, str]]:
+    if manifest is None:
+        return list(range(count))
+    try:
+        entries = manifest_adapter.validate_json(manifest)
+    except ValidationError:
+        raise HTTPException(422, "Invalid album item list.") from None
+    indexes = [entry.index for entry in entries if isinstance(entry, PhotoEntry)]
+    if sorted(indexes) != list(range(count)):
+        raise HTTPException(422, "Include each uploaded photo exactly once.")
+    if len(entries) - count > MAX_VIDEOS:
+        raise HTTPException(422, f"Add at most {MAX_VIDEOS} videos.")
+    return [entry.index if isinstance(entry, PhotoEntry) else parse_video(entry.url, number)
+            for number, entry in enumerate(entries, 1)]
+
+
 def process_photo(upload: UploadFile, directory: Path, photo_id: str) -> list[tuple]:
     try:
         with warnings.catch_warnings():
@@ -79,7 +140,8 @@ def process_photo(upload: UploadFile, directory: Path, photo_id: str) -> list[tu
         raise HTTPException(422, "Could not decode or save a JPEG. Check the photos and available disk space.") from None
 
 
-def create_album(storage: Storage, title: str, request_id: str, uploads: list[UploadFile]) -> dict:
+def create_album(storage: Storage, title: str, request_id: str, uploads: list[UploadFile],
+                 manifest: str | None = None) -> dict:
     title = title.strip()
     if not title or len(title) > 120:
         raise HTTPException(422, "Enter an album title of 1–120 characters.")
@@ -89,7 +151,8 @@ def create_album(storage: Storage, title: str, request_id: str, uploads: list[Up
         raise HTTPException(422, "Invalid creation request ID.") from None
     if not 1 <= len(uploads) <= MAX_FILES:
         raise HTTPException(422, "Choose 1–30 JPEG photos.")
-    digest = hashlib.sha256(title.encode())
+    order = parse_order(manifest, len(uploads))
+    hashes = []
     total = 0
     for upload in uploads:
         size = 0
@@ -102,7 +165,19 @@ def create_album(storage: Storage, title: str, request_id: str, uploads: list[Up
             file_hash.update(chunk)
         if not size:
             raise HTTPException(422, "Empty photos are not supported.")
-        digest.update(file_hash.digest())
+        hashes.append(file_hash.digest())
+    # Keep the original title + ordered JPEG digests for legacy receipts.
+    digest = hashlib.sha256(title.encode())
+    mixed = len(order) != len(uploads)
+    if mixed:
+        digest = hashlib.sha256(b"mixed-v1" + digest.digest())
+    for item in order:
+        if isinstance(item, int):
+            if mixed:
+                digest.update(b"photo:")
+            digest.update(hashes[item])
+        else:
+            digest.update(f"{item[0]}:{item[1]}|".encode())
     fingerprint = digest.hexdigest()
     # Serialize mutations, including the receipt check, to make concurrent retries safe.
     staging = media_path(storage.media, f"staging-{uuid4().hex}")
@@ -123,14 +198,20 @@ def create_album(storage: Storage, title: str, request_id: str, uploads: list[Up
             staging.mkdir()  # Ordinary mkdir preserves inherited Windows permissions.
             photos = []
             variants = []
-            for position, upload in enumerate(uploads):
+            videos = []
+            for position, item in enumerate(order):
+                if not isinstance(item, int):
+                    videos.append((uuid4().hex, album_id, *item, position))
+                    continue
+                upload = uploads[item]
                 photo_id = uuid4().hex
-                photos.append((photo_id, album_id, f"{title} — photo {position + 1}", position))
+                photos.append((photo_id, album_id, f"{title} — photo {len(photos) + 1}", position))
                 for pid, role, name, width, height in process_photo(upload, staging, photo_id):
                     variants.append((pid, role, f"albums/{album_id}/{name}", width, height))
             position = db.execute("SELECT coalesce(max(position), -1) + 1 FROM albums").fetchone()[0]
             db.execute("INSERT INTO albums VALUES (?, ?, ?, 1)", (album_id, title, position))
             db.executemany("INSERT INTO photos VALUES (?, ?, ?, ?)", photos)
+            db.executemany("INSERT INTO videos VALUES (?, ?, ?, ?, ?)", videos)
             db.executemany("INSERT INTO variants VALUES (?, ?, ?, ?, ?)", variants)
             db.execute("INSERT INTO creations VALUES (?, ?, ?)", (request_id, fingerprint, album_id))
             destination.parent.mkdir(exist_ok=True)
@@ -188,13 +269,20 @@ def router(storage: Storage) -> APIRouter:
     @routes.post("")
     async def create(request: Request) -> dict:
         # Parsing limits also cap multipart part counts and text field sizes.
-        async with request.form(max_files=MAX_FILES, max_fields=2, max_part_size=1024) as form:
+        async with request.form(max_files=MAX_FILES, max_fields=3, max_part_size=MAX_MANIFEST_BYTES) as form:
+            if set(form) - {"title", "request_id", "photos", "items"}:
+                raise HTTPException(422, "Unknown album field.")
+            for field in ("title", "request_id", "items"):
+                values = form.getlist(field)
+                limit = MAX_MANIFEST_BYTES if field == "items" else 1024
+                if len(values) > 1 or any(not isinstance(v, str) or len(v.encode()) > limit for v in values):
+                    raise HTTPException(422, f"Invalid {field} field.")
             uploads = form.getlist("photos")
             title, request_id = form.get("title"), form.get("request_id")
             if not isinstance(title, str) or not isinstance(request_id, str) or any(not isinstance(f, UploadFile) for f in uploads):
                 raise HTTPException(422, "Supply a title, request ID, and JPEG photos.")
             try:
-                return await run_in_threadpool(create_album, storage, title, request_id, uploads)
+                return await run_in_threadpool(create_album, storage, title, request_id, uploads, form.get("items"))
             except (OSError, sqlite3.Error):
                 logger.exception("Album creation storage failure")
                 raise HTTPException(503, "Could not save album. Retry with the same selection.") from None

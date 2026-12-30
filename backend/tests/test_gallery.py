@@ -83,8 +83,23 @@ class GalleryTests(unittest.TestCase):
             self.assertEqual(albums[0]["photos"][0]["id"], "first-a")
             self.assertEqual(client.get("/api/media/first-a/viewer").content, b"manual replacement")
         with connect(self.storage) as db:
-            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone()[0], 3)
             self.assertEqual(db.execute("SELECT count(*) FROM variants").fetchone()[0], 12)
+
+    def test_upgrade_photo_collection_from_version_two(self):
+        self.seed()
+        with connect(self.storage) as db:
+            db.execute("DROP TABLE videos")
+            db.execute("PRAGMA user_version = 2")
+            db.execute("INSERT INTO creations VALUES ('request', 'digest', 'first')")
+        with self.client() as client:
+            albums = client.get("/api/albums").json()
+            self.assertEqual([p["id"] for p in albums[1]["photos"]], ["first-b", "first-a"])
+            self.assertEqual(client.get("/api/media/first-b/viewer").status_code, 200)
+        with connect(self.storage) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM videos").fetchone()[0], 0)
+            self.assertEqual(db.execute("SELECT fingerprint FROM creations").fetchone()[0], "digest")
+        self.assertIn("unchanged", self.seed())
 
     def test_missing_input_leaves_no_partial_collection(self) -> None:
         (self.source / "photos/albums/first/first-a-viewer.jpg").unlink()

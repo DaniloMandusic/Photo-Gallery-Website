@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Album, PhotoVariant } from './albums'
+import { firstPhoto, type Album, type AlbumVideo, type PhotoVariant } from './albums'
 
 function PhotoImage({ variant, alt, eager = false, viewer = false, thumbnail = false }: {
   variant: PhotoVariant; alt: string; eager?: boolean; viewer?: boolean; thumbnail?: boolean
@@ -21,14 +21,31 @@ function PhotoImage({ variant, alt, eager = false, viewer = false, thumbnail = f
   )
 }
 
-function PhotoViewer({ album, onClose }: { album: Album; onClose: () => void }) {
+function providerName(video: AlbumVideo) {
+  return video.provider === 'youtube' ? 'YouTube' : 'Vimeo'
+}
+
+function VideoPlayer({ video, title }: { video: AlbumVideo; title: string }) {
+  const youtube = video.provider === 'youtube'
+  const id = encodeURIComponent(video.video_id)
+  const src = youtube
+    ? `https://www.youtube-nocookie.com/embed/${id}`
+    : `https://player.vimeo.com/video/${id}?transparent=0`
+  const href = youtube ? `https://www.youtube.com/watch?v=${id}` : `https://vimeo.com/${id}`
+  return <div className="viewer-video">
+    <iframe title={`${title} — ${providerName(video)} video`} src={src} allowFullScreen />
+    <a href={href} target="_blank" rel="noopener noreferrer">Open on {providerName(video)} ↗</a>
+  </div>
+}
+
+function AlbumViewer({ album, onClose }: { album: Album; onClose: () => void }) {
   const [index, setIndex] = useState(0)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const thumbnailRef = useRef<HTMLDivElement>(null)
   const focusSelectedThumbnail = useRef(false)
-  const photos = album.photos
-  const photo = photos[index]
+  const items = album.items
+  const selected = items[index]
 
   useEffect(() => {
     const selected = thumbnailRef.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')
@@ -61,11 +78,11 @@ function PhotoViewer({ album, onClose }: { album: Album; onClose: () => void }) 
 
   function navigate(direction: number) {
     focusSelectedThumbnail.current = thumbnailRef.current?.contains(document.activeElement) ?? false
-    setIndex((current) => (current + direction + photos.length) % photos.length)
+    setIndex((current) => (current + direction + items.length) % items.length)
   }
 
   return (
-    <dialog ref={dialogRef} className="viewer" aria-label={`${album.title} photo viewer`}
+    <dialog ref={dialogRef} className="viewer" aria-label={`${album.title} album viewer`}
       onCancel={(event) => { event.preventDefault(); onClose() }}
       onKeyDown={(event) => {
         if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
@@ -74,9 +91,9 @@ function PhotoViewer({ album, onClose }: { album: Album; onClose: () => void }) 
         }
         // Cycle through controls at both ends of the modal's tab order.
         if (event.key === 'Tab') {
-          const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
-          const first = buttons[0]
-          const last = buttons[buttons.length - 1]
+          const controls = event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), iframe, a[href]')
+          const first = controls[0]
+          const last = controls[controls.length - 1]
           if (event.shiftKey && document.activeElement === first) {
             event.preventDefault(); last.focus()
           } else if (!event.shiftKey && document.activeElement === last) {
@@ -86,25 +103,29 @@ function PhotoViewer({ album, onClose }: { album: Album; onClose: () => void }) 
       }}>
       <div className="viewer-topbar">
         <span>{album.title}</span>
-        <button ref={closeRef} onClick={onClose} aria-label="Close photo viewer">Close <span aria-hidden="true">×</span></button>
+        <button ref={closeRef} onClick={onClose} aria-label="Close album viewer">Close <span aria-hidden="true">×</span></button>
       </div>
       <div className="viewer-content">
-        <PhotoImage key={photo.viewer.src} variant={photo.viewer} alt={photo.alt} eager viewer />
-        <div ref={thumbnailRef} className="viewer-thumbnails" role="group" aria-label="Album photos">
-          {photos.map((item, photoIndex) => (
+        {selected.type === 'photo'
+          ? <PhotoImage key={selected.id} variant={selected.viewer} alt={selected.alt} eager viewer />
+          : <VideoPlayer key={selected.id} video={selected} title={`${album.title}, item ${index + 1}`} />}
+        <div ref={thumbnailRef} className="viewer-thumbnails" role="group" aria-label="Album items">
+          {items.map((item, itemIndex) => (
             <button key={item.id} className="thumbnail-button"
-              aria-label={`View photo ${photoIndex + 1} of ${photos.length}: ${item.alt}`}
-              aria-current={photoIndex === index ? 'true' : undefined}
-              onClick={() => setIndex(photoIndex)}>
-              <PhotoImage variant={item.thumbnail} alt={item.alt} eager={photoIndex < 5} thumbnail />
+              aria-label={`View item ${itemIndex + 1} of ${items.length}: ${item.type === 'photo' ? item.alt : providerName(item) + ' video'}`}
+              aria-current={itemIndex === index ? 'true' : undefined}
+              onClick={() => setIndex(itemIndex)}>
+              {item.type === 'photo'
+                ? <PhotoImage variant={item.thumbnail} alt={item.alt} eager={itemIndex < 5} thumbnail />
+                : <span className="video-tile"><span aria-hidden="true">▶</span>{providerName(item)}</span>}
             </button>
           ))}
         </div>
       </div>
       <div className="viewer-toolbar">
-        <button onClick={() => navigate(-1)} disabled={photos.length < 2} aria-label="Previous photo">Previous</button>
-        <p role="status" aria-atomic="true"><span>{index + 1} / {photos.length}</span><span className="viewer-caption">{photo.alt}</span></p>
-        <button onClick={() => navigate(1)} disabled={photos.length < 2} aria-label="Next photo">Next</button>
+        <button onClick={() => navigate(-1)} disabled={items.length < 2} aria-label="Previous item">Previous</button>
+        <p role="status" aria-atomic="true"><span>{index + 1} / {items.length}</span><span className="viewer-caption">{selected.type === 'photo' ? selected.alt : providerName(selected) + ' video'}</span></p>
+        <button onClick={() => navigate(1)} disabled={items.length < 2} aria-label="Next item">Next</button>
       </div>
     </dialog>
   )
@@ -133,7 +154,10 @@ export default function App() {
     return () => controller.abort()
   }, [attempt])
   const [activeAlbumId, setActiveAlbumId] = useState<string | null>(null)
-  const visibleAlbums = albums.filter((album) => album.photos.length > 0)
+  const visibleAlbums = albums.flatMap(album => {
+    const cover = firstPhoto(album)
+    return cover ? [{ ...album, cover }] : []
+  })
   const activeAlbum = visibleAlbums.find((album) => album.id === activeAlbumId)
   return (
     <>
@@ -171,7 +195,7 @@ export default function App() {
               <li key={album.id}>
                 <button className="photo-button" aria-label={`Open album: ${album.title}`} aria-haspopup="dialog"
                   onClick={(event) => { event.currentTarget.focus(); setActiveAlbumId(album.id) }}>
-                  <PhotoImage key={album.photos[0].preview.src} variant={album.photos[0].preview} alt={album.photos[0].alt} eager={index < 3} />
+                  <PhotoImage key={album.cover.preview.src} variant={album.cover.preview} alt={album.cover.alt} eager={index < 3} />
                 </button>
               </li>
             ))}
@@ -179,7 +203,7 @@ export default function App() {
         )}
       </main>
       <footer className="site-footer">© Mihajlo Mandušić 2027</footer>
-      {activeAlbum && <PhotoViewer key={activeAlbum.id} album={activeAlbum} onClose={() => setActiveAlbumId(null)} />}
+      {activeAlbum && <AlbumViewer key={activeAlbum.id} album={activeAlbum} onClose={() => setActiveAlbumId(null)} />}
     </>
   )
 }
