@@ -37,6 +37,18 @@ h1 { margin: 0; font-size: 1.25rem; font-weight: 500; letter-spacing: -.04em; }
 .photo-image { display: block; position: relative; width: 100%; aspect-ratio: 3 / 2; background: #111; overflow: hidden; }
 .photo-image img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center; }
 .photo-image[data-status='loading'] img { opacity: 0; }
+.photo-button img { transition: transform 250ms ease-out, filter 250ms ease-out; }
+.photo-button:focus-visible { --cover-scale: 1.03; --cover-brightness: .85; }
+@media (hover: hover) {
+  .photo-button:hover { --cover-scale: 1.03; --cover-brightness: .85; }
+}
+.photo-button .photo-image[data-status='loaded'] img {
+  transform: scale(var(--cover-scale, 1));
+  filter: brightness(var(--cover-brightness, 1));
+}
+@media (prefers-reduced-motion: reduce) {
+  .photo-button .photo-image[data-status='loaded'] img { transition: none; transform: none; }
+}
 .image-message { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; font-size: .875rem; color: #bbb; }
 .image-message span { max-width: 32ch; }
 .site-footer { padding-block: 40px 32px; }

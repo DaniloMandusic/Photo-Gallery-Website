@@ -12,6 +12,7 @@ Domain update (2026-12-19): the owner reports the app running at `https://mihajl
 - Complete: FastAPI health endpoint; SQLite-backed published album and guarded media endpoints replace the sample endpoint.
 - Complete: dependency files, Git ignore rules, setup documentation, and project guidance.
 - Implemented: responsive gallery with first-photo covers, album-local fullscreen navigation, a horizontally scrollable filmstrip for the whole album, and image loading/failure/empty states.
+- Homepage covers zoom 3% within their frame and darken 15% on hover or keyboard focus. Reduced motion keeps only the instant darkening effect.
 - Implemented: frontend API connection, local SQLite metadata, persistent backend-managed JPEGs, versioned schema initialization, one-time sample importer, read-only published-content filtering, and gallery loading/error/Retry states.
 - Implemented: minimal local `/admin` with complete JPEG album creation, creation-only photo ordering, immediate album ordering, and confirmed deletion. Every CMS write now requires an authenticated owner session and an allowed request origin.
 - Implemented: password-only owner login, session checking, logout, backend authorization, expiry, origin protection, and bounded login throttling.
