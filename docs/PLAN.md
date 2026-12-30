@@ -11,13 +11,14 @@ Domain update (2026-12-19): the owner reports the app running at `https://mihajl
 - Complete: React/TypeScript/Vite scaffold and placeholder homepage.
 - Complete: FastAPI health endpoint; SQLite-backed published album and guarded media endpoints replace the sample endpoint.
 - Complete: dependency files, Git ignore rules, setup documentation, and project guidance.
-- Implemented: local frontend album gallery with three sample series (15 photos), first-photo covers, album-local fullscreen navigation, up to five nearby thumbnails, responsive grid/strip, and image loading/failure/empty states.
+- Implemented: responsive gallery with first-photo covers, album-local fullscreen navigation, a horizontally scrollable filmstrip for the whole album, and image loading/failure/empty states.
 - Implemented: frontend API connection, local SQLite metadata, persistent backend-managed JPEGs, versioned schema initialization, one-time sample importer, read-only published-content filtering, and gallery loading/error/Retry states.
 - Implemented: minimal local `/admin` with complete JPEG album creation, creation-only photo ordering, immediate album ordering, and confirmed deletion. Every CMS write now requires an authenticated owner session and an allowed request origin.
 - Implemented: password-only owner login, session checking, logout, backend authorization, expiry, origin protection, and bounded login throttling.
 - Implemented configuration: two production Docker images, Nginx API/SPA routing, one-worker FastAPI, persistent SQLite/media volume, isolated local-copy helper and local Compose override. See [deployment operations](../deploy/README.md).
 - Not implemented/outside requested scope: existing-album editing, saved drafts/publication controls, site settings, automatic backups, or live publishing.
-- Current milestone: Docker/Coolify configuration prepared; local container acceptance blocked by WSL virtualization failure. Application/Compose/source-copy checks are recorded below. No successful Linux build or live deployment is claimed. See [feature plan](../plans/docker-coolify-plan.md).
+- Current milestone: public fullscreen filmstrip implemented and checked locally on 2026-12-30.
+- Deployment milestone: Docker/Coolify configuration prepared; local container acceptance blocked by WSL virtualization failure. Application/Compose/source-copy checks are recorded below. No successful Linux build or live deployment is claimed. See [feature plan](../plans/docker-coolify-plan.md).
 
 ## Historical broader MVP scope (superseded)
 
@@ -48,6 +49,7 @@ Confirmed:
 - Local content maintenance now uses `/admin` for creation/deletion/album ordering. Initial sample import remains explicit and never resets content on startup or rerun. Password-only authentication is implemented; Docker/Coolify configuration is prepared, with live hosting still pending.
 - Deployment decision (2026-11-30): Nginx production SPA/API proxy plus exactly one FastAPI worker/replica, no reload; persistent SQLite and photos together under `/data` in a named server volume. Coolify terminates HTTPS at `photo.sidro.space`. First server storage is empty. Local port 8080 uses a separate copied bind directory and loopback-only HTTP auth. Runtime credentials and all local collection files are excluded from builds. See [operations](../deploy/README.md).
 - Album browsing decision (2026-11-26): show one cover per series on the homepage. The first ordered photo is the cover and the opening image; viewer navigation stays within that album. Nearby thumbnails appear vertically on desktop and horizontally at 600px and below. This is implemented for static samples; browser acceptance remains pending.
+- Filmstrip decision (2026-12-30) supersedes the nearby-thumbnail window and desktop side column. Every screen shows one row below the uncropped photo and above the toolbar. It contains every album photo once in order, with room for five at a time. Scrolling leaves the selection unchanged. Navigation reveals the selected thumbnail and preserves focus on controls outside the row.
 
 Proposed starting point:
 - The local demo opens directly to album covers and a series viewer. Production content and routing remain future scope.
@@ -127,6 +129,14 @@ Password-only access is implemented (2026-11-30). Account management and draft e
 - Verify content survives deployment and document operation/recovery steps.
 
 ## Progress updates
+
+### 2026-12-30 - Public fullscreen filmstrip
+
+The viewer uses native horizontal scrolling and snap alignment. The first five thumbnails load eagerly and the rest use browser lazy loading. Only the selected photo uses its large variant. The homepage, CMS, backend, media and project dependencies are unchanged.
+
+Frontend lint and production build passed. Local headless Edge checks passed for portrait and landscape photos at 1440×900, 768×1024, 375×812, 667×320 and 568×320. Checked five complete thumbnails where available, photo and toolbar visibility, ordered buttons, selection and count, wheel scrolling, emulated touch swipe and tap, wraparound with buttons and arrows, keyboard focus, Enter/Space, Tab containment, Escape/Close, focus and scroll restoration, and reopening at photo one.
+
+Used published local albums of four, five and six photos plus browser-only responses for one and 30 photos. Verified disabled single-photo navigation, all 30 Tab stops, cover-only homepage requests, no adjacent large-image requests, delayed and failed thumbnail and viewer images, continued navigation, empty gallery and Retry after an album request failure. Physical touch devices, other browser engines and production were not tested.
 
 ### 2026-11-27 - Fixed Windows media permissions
 

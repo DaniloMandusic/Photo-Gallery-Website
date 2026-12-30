@@ -141,9 +141,11 @@ Use `/admin` for ordinary creation, deletion, and album ordering. For advanced m
 
 The existing black portfolio layout is preserved: three columns on desktop, two at 1000px and below, one at 600px and below. Covers are cropped 3:2 previews with accessible album names and no visible titles beneath them. Every opening starts at photo 1.
 
-Click, Enter, or Space opens a cover. Previous/Next and Left/Right wrap within that album; one-photo albums disable navigation. The fullscreen viewer shows the uncropped image, title, count, and up to five nearby thumbnails. Thumbnails are vertical on desktop and horizontal below the image on phones. Close/Escape restores cover focus and scrolling; Tab cycles within the dialog.
+Click, Enter, or Space opens a cover. The fullscreen viewer shows the uncropped photo, album title and count. On every screen, a single horizontal row below the photo contains the entire album in order. Five thumbnails fit at a time, or fewer for shorter albums. Scroll the row to browse without changing the photo. Click or tap a thumbnail, or focus it and press Enter or Space, to select it.
 
-Only cover previews are rendered on the homepage, with the first three eager and later covers lazy. Only the open viewer renders its selected large image and nearby thumbnails; no adjacent large-image preloading is added. Per-image loading/failure states remain available, and a failed image does not prevent navigation.
+Previous/Next and Left/Right wrap within the album and bring the highlighted thumbnail into view. One-photo albums disable navigation. Arrow keys move focus with the selection when a thumbnail has focus. Tab cycles within the dialog. Close or Escape restores cover focus and page scroll position.
+
+The homepage renders only cover previews. The first three load eagerly. Opening the viewer loads only the selected large image and requests the first five thumbnails eagerly. Later covers and thumbnails use native lazy loading, so browsers may fetch them before they become visible. A slow or failed image shows its own status and leaves navigation available.
 
 ## Checks and current verification
 

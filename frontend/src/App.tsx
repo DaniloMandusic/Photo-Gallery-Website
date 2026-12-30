@@ -1,17 +1,17 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Album, PhotoVariant } from './albums'
 
-function PhotoImage({ variant, alt, eager = false, viewer = false }: {
-  variant: PhotoVariant; alt: string; eager?: boolean; viewer?: boolean
+function PhotoImage({ variant, alt, eager = false, viewer = false, thumbnail = false }: {
+  variant: PhotoVariant; alt: string; eager?: boolean; viewer?: boolean; thumbnail?: boolean
 }) {
   const [status, setStatus] = useState<'loading' | 'loaded' | 'failed'>('loading')
   return (
     <span className={`photo-image ${viewer ? 'viewer-image' : ''}`} data-status={status}>
       {status === 'failed' ? (
-        <span className="image-message" role="status">Photo unavailable<span>{alt}</span></span>
+        <span className="image-message" role="status">{thumbnail ? 'Failed' : 'Photo unavailable'}<span>{alt}</span></span>
       ) : (
         <>
-          {status === 'loading' && <span className="image-message">Loading photo…</span>}
+          {status === 'loading' && <span className="image-message">{thumbnail ? 'Loading' : 'Loading photo…'}</span>}
           <img src={variant.src} alt={alt} width={variant.width} height={variant.height}
             loading={eager ? 'eager' : 'lazy'} decoding="async"
             onLoad={() => setStatus('loaded')} onError={() => setStatus('failed')} />
@@ -29,13 +29,12 @@ function PhotoViewer({ album, onClose }: { album: Album; onClose: () => void }) 
   const focusSelectedThumbnail = useRef(false)
   const photos = album.photos
   const photo = photos[index]
-  const windowStart = Math.max(0, Math.min(index - 2, photos.length - 5))
-  const nearbyPhotos = photos.slice(windowStart, windowStart + 5)
 
   useEffect(() => {
-    // Arrow navigation can remove the focused thumbnail from the nearby window.
+    const selected = thumbnailRef.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')
+    selected?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     if (focusSelectedThumbnail.current) {
-      thumbnailRef.current?.querySelector<HTMLButtonElement>('[aria-current="true"]')?.focus()
+      selected?.focus({ preventScroll: true })
       focusSelectedThumbnail.current = false
     }
   }, [index])
@@ -91,18 +90,15 @@ function PhotoViewer({ album, onClose }: { album: Album; onClose: () => void }) 
       </div>
       <div className="viewer-content">
         <PhotoImage key={photo.viewer.src} variant={photo.viewer} alt={photo.alt} eager viewer />
-        <div ref={thumbnailRef} className="viewer-thumbnails" role="group" aria-label="Nearby photos">
-          {nearbyPhotos.map((nearbyPhoto, offset) => {
-            const photoIndex = windowStart + offset
-            return (
-              <button key={nearbyPhoto.id} className="thumbnail-button"
-                aria-label={`View photo ${photoIndex + 1} of ${photos.length}: ${nearbyPhoto.alt}`}
-                aria-current={photoIndex === index ? 'true' : undefined}
-                onClick={() => setIndex(photoIndex)}>
-                <PhotoImage key={nearbyPhoto.thumbnail.src} variant={nearbyPhoto.thumbnail} alt={nearbyPhoto.alt} eager />
-              </button>
-            )
-          })}
+        <div ref={thumbnailRef} className="viewer-thumbnails" role="group" aria-label="Album photos">
+          {photos.map((item, photoIndex) => (
+            <button key={item.id} className="thumbnail-button"
+              aria-label={`View photo ${photoIndex + 1} of ${photos.length}: ${item.alt}`}
+              aria-current={photoIndex === index ? 'true' : undefined}
+              onClick={() => setIndex(photoIndex)}>
+              <PhotoImage variant={item.thumbnail} alt={item.alt} eager={photoIndex < 5} thumbnail />
+            </button>
+          ))}
         </div>
       </div>
       <div className="viewer-toolbar">
